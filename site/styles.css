@@ -262,12 +262,12 @@ b { font-weight: 600; }
   border: 1px solid currentColor; opacity: 0.7;
 }
 .btn__meta:empty { display: none; }
-.cta__alt { display: block; margin-top: 4px; }
-.cta__alt a {
+.cta__alt, .cta__who { display: block; margin-top: 4px; }
+.cta__alt a, .cta__who a {
   color: var(--navy); text-decoration: none; border-bottom: 1px solid var(--line-strong);
   transition: color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
-.cta__alt a:hover { color: var(--teal-text); border-color: var(--teal-text); }
+.cta__alt a:hover, .cta__who a:hover { color: var(--teal-text); border-color: var(--teal-text); }
 
 /* ---------- download help ------------------------------------------------ */
 
@@ -1313,6 +1313,71 @@ html.intro-writing .wordmark { visibility: hidden; }
 .ph__list b { color: var(--navy); }
 .ph__motif svg { width: 100%; height: auto; }
 .ph__motif text { font-family: var(--f-mono); }
+
+/* ---------- proof ------------------------------------------------------- */
+/* What can be checked today, and the gaps marked as gaps. A gap is a dashed
+   slot: on a drawing, dashed means not built yet. */
+
+.band--proof { border-top: 1px solid var(--line); padding-top: clamp(60px, 10vh, 120px); }
+.proof {
+  display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(30px, 5vw, 80px); align-items: start;
+}
+.proof__copy .h2 { font-size: clamp(2rem, 1.1rem + 2.9vw, 3.5rem); }
+.proof__lede { color: var(--ink-2); font-size: clamp(1rem, 0.94rem + 0.4vw, 1.18rem); }
+/* The facts read as a ledger: label, then a left-aligned answer that wraps cleanly. */
+.proof__facts > div { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 18px; }
+.proof__facts dd { text-align: left; text-wrap: pretty; }
+@media (min-width: 1101px) { .proof__copy { position: sticky; top: clamp(24px, 6vh, 64px); } }
+.proof__facts a, .gap a {
+  color: var(--navy); text-decoration: none; border-bottom: 1px solid var(--line-strong);
+  transition: color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
+}
+.proof__facts a:hover, .gap a:hover { color: var(--teal-text); border-color: var(--teal-text); }
+
+.todo-pill {
+  display: inline-block; margin-right: 4px; padding: 0 6px;
+  font-family: var(--f-mono); font-size: 0.72rem; line-height: 1.6; letter-spacing: 0;
+  color: var(--navy); background: var(--paper-2); border: 1px dashed var(--ink-3);
+}
+
+.proof__gaps .h3 { margin-bottom: 0.8em; }
+.gaps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.gap {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 15rem);
+  gap: clamp(18px, 3vw, 36px); align-items: start;
+  padding: 22px 0; border-bottom: 1px solid var(--line);
+}
+.gap h4 { margin: 0 0 6px; font-size: 1.06rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
+.gap p { margin: 0; font-size: 0.94rem; color: var(--ink-2); max-width: 52ch; }
+
+.todo {
+  margin: 0; padding: 10px 12px 14px;
+  border: 1px dashed var(--line-strong);
+  display: grid; gap: 12px; align-content: start;
+  transition: border-color var(--dur-hover) var(--ease-out);
+}
+.gap:hover .todo { border-color: var(--ink-3); }
+.todo figcaption { font-family: var(--f-mono); font-size: 0.72rem; color: var(--ink-3); }
+.todo__quote { margin: 0; display: grid; gap: 9px; padding-top: 4px; }
+.todo__line { display: block; border-top: 1px solid var(--line); }
+.todo__line--short { width: 58%; }
+.todo__fields { margin: 0; display: grid; gap: 7px; font-size: 0.72rem; }
+.todo__fields > div { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); gap: 8px; align-items: end; }
+.todo__fields dt { color: var(--ink-3); }
+.todo__fields dd { margin: 0; height: 1em; border-bottom: 1px solid var(--line); }
+.todo__sheets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.todo__sheets i { display: block; aspect-ratio: 1.414; border: 1px solid var(--line); background: var(--surface); }
+.todo--duo .todo__sheets i { aspect-ratio: 16 / 10; }
+.todo--video { aspect-ratio: 16 / 10; grid-template-rows: auto 1fr; }
+.todo__play { width: 34px; height: 34px; place-self: center; color: var(--ink-3); }
+
+@media (max-width: 1100px) { .proof { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .gap { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .proof__facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .todo { max-width: 22rem; }
+}
 
 /* ---------- keys --------------------------------------------------------- */
 
