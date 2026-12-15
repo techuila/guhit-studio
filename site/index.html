@@ -50,7 +50,7 @@
 })();
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"GUHIT Studio","applicationCategory":"DesignApplication","operatingSystem":"macOS 12+, Windows 10+","description":"A desktop drafting studio for Philippine architects: floor plans, live 3D, AI revisions and open exports.","url":"https://techuila.github.io/guhit-studio/","offers":{"@type":"Offer","price":"0","priceCurrency":"PHP"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"GUHIT Studio","applicationCategory":"DesignApplication","operatingSystem":"macOS 12+, Windows 10+","description":"A desktop drafting studio for Philippine architects: floor plans, live 3D, AI revisions and open exports.","url":"https://techuila.github.io/guhit-studio/","offers":{"@type":"Offer","price":"0","priceCurrency":"PHP"},"author":{"@type":"Organization","name":"Aliteo"},"license":"https://www.gnu.org/licenses/agpl-3.0.html"}
 </script>
 </head>
 <body>
@@ -113,7 +113,8 @@
         <span class="btn__label">Download for Windows</span><span class="btn__meta num" data-size></span></a>
     </div>
     <p class="cta__note">Free while in development. <span id="relLine">No public release published yet.</span>
-      <span class="cta__alt" data-dl-alt>Mac with an Intel chip? <a data-dl="mac" data-file="Guhit-Studio-mac-intel.dmg" href="https://github.com/techuila/guhit-studio/releases/latest/download/Guhit-Studio-mac-intel.dmg">Get the Intel build</a>.</span></p>
+      <span class="cta__alt" data-dl-alt>Mac with an Intel chip? <a data-dl="mac" data-file="Guhit-Studio-mac-intel.dmg" href="https://github.com/techuila/guhit-studio/releases/latest/download/Guhit-Studio-mac-intel.dmg">Get the Intel build</a>.</span>
+      <span class="cta__who">By Aliteo, in the Philippines. <a href="https://github.com/techuila/guhit-studio">Open source</a>. <a href="#contact">Who builds it, and how to reach us</a>.</span></p>
     <div class="dl-help" data-dl-help hidden>
       <div class="dl-help__head">
         <p class="dl-help__title" data-dl-title tabindex="-1">Your download has started</p>
@@ -838,6 +839,97 @@
   </div>
 </section>
 
+<!-- ===================== PROOF =====================
+     Where the app stands, stated plainly. Every fact here is checkable from the
+     repository. Each gap is a dashed slot marked "Placeholder", the drafting
+     convention for work not yet built: swap it for the real thing, never for
+     invented quotes, numbers or names. Search for data-placeholder. -->
+<!-- Hidden for now: remove `hidden` to show it again, once the placeholders have real content. -->
+<section class="band band--proof" id="proof" aria-labelledby="pf-h" hidden>
+  <div class="wrap proof">
+    <div class="proof__copy">
+      <h2 id="pf-h" class="h2 rise">Where it stands<br>today.</h2>
+      <p class="proof__lede rise">GUHIT is early, and this page should say so. It is free, open
+        source and built in the Philippines. There are no published reviews or case studies from
+        practicing architects yet. What you can check for yourself is listed here, and every gap is
+        marked as one.</p>
+      <dl class="facts proof__facts rise">
+        <div><dt>Made by</dt><dd>Aliteo, in the Philippines</dd></div>
+        <div data-placeholder="team"><dt>The people</dt><dd><span class="todo-pill">Placeholder</span> who builds it, and their background</dd></div>
+        <div><dt>Source</dt><dd><a href="https://github.com/techuila/guhit-studio">Every line on GitHub</a></dd></div>
+        <div><dt>License</dt><dd class="num">AGPL-3.0</dd></div>
+        <div><dt>Price</dt><dd>Free while in development. Later pricing in PHP, not set yet</dd></div>
+        <div><dt>Every version</dt><dd><a href="https://github.com/techuila/guhit-studio/releases">Release notes on GitHub</a></dd></div>
+        <div><dt>Questions and bugs</dt><dd><a href="https://github.com/techuila/guhit-studio/issues/new/choose">Open an issue</a></dd></div>
+        <div data-placeholder="email"><dt>Email</dt><dd><span class="todo-pill">Placeholder</span> an inbox a person reads</dd></div>
+        <div><dt>Security reports</dt><dd><a href="https://github.com/techuila/guhit-studio/security/advisories/new">Report privately</a>, we aim to reply within 7 days</dd></div>
+      </dl>
+    </div>
+
+    <div class="proof__gaps">
+      <h3 class="h3 rise">Proof still to come.</h3>
+      <ol class="gaps">
+        <li class="gap rise">
+          <div class="gap__head">
+            <h4>Architects who use it</h4>
+            <p>Quotes from practicing architects who drew a real client project in GUHIT, and what
+              they used before.</p>
+          </div>
+          <figure class="todo" data-placeholder="testimonials">
+            <figcaption><span class="todo-pill">Placeholder</span> Testimonial</figcaption>
+            <blockquote class="todo__quote"><span class="todo__line"></span><span class="todo__line"></span><span class="todo__line todo__line--short"></span></blockquote>
+            <dl class="todo__fields num">
+              <div><dt>Name</dt><dd></dd></div>
+              <div><dt>Firm, city</dt><dd></dd></div>
+              <div><dt>Used before</dt><dd></dd></div>
+              <div><dt>Project</dt><dd></dd></div>
+            </dl>
+          </figure>
+        </li>
+
+        <li class="gap rise">
+          <div class="gap__head">
+            <h4>A real project, end to end</h4>
+            <p>The demos on this page use a sample bungalow. This slot is for a client house with
+              several rooms and floors, from the first wall to the full sheet set: plans, 3D, the
+              services sheets, and how long it took.</p>
+          </div>
+          <figure class="todo todo--sheets" data-placeholder="case-study">
+            <figcaption><span class="todo-pill">Placeholder</span> Case study</figcaption>
+            <div class="todo__sheets" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          </figure>
+        </li>
+
+        <li class="gap rise">
+          <div class="gap__head">
+            <h4>An AI revision, unedited</h4>
+            <p>One continuous screen recording with no cuts, on a real drafting file: the request,
+              the preview on the plan, Apply, then one undo.</p>
+          </div>
+          <figure class="todo todo--video" data-placeholder="ai-video">
+            <figcaption><span class="todo-pill">Placeholder</span> Screen recording</figcaption>
+            <svg class="todo__play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+          </figure>
+        </li>
+
+        <li class="gap rise">
+          <div class="gap__head">
+            <h4>Daylight, glare and reflections</h4>
+            <p>What the 3D view models today: the sun and sky in physical units for your city and
+              date, lamps from their lumens, and materials with roughness and metalness. Renders are
+              path traced with bounce light. What it does not do: illuminance grids, daylight factor
+              or a glare index. Treat a render as a visual, not a daylight study.</p>
+          </div>
+          <figure class="todo todo--duo" data-placeholder="daylight">
+            <figcaption><span class="todo-pill">Placeholder</span> Glare renders</figcaption>
+            <div class="todo__sheets" aria-hidden="true"><i></i><i></i></div>
+          </figure>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
 <!-- ===================== SHORTCUTS ===================== -->
 <section class="band band--keys" id="shortcuts" aria-labelledby="kb-h">
   <div class="wrap">
@@ -922,7 +1014,7 @@
 
 </main>
 
-<footer class="block" aria-labelledby="ft-h">
+<footer class="block" id="contact" aria-labelledby="ft-h">
   <h2 id="ft-h" class="vh">Project details</h2>
   <div class="wrap">
     <div class="block__grid">
@@ -934,6 +1026,9 @@
       <div class="bf bf--wide"><span class="bf__k num">Source</span><span class="bf__v"><a href="https://github.com/techuila/guhit-studio">github.com/techuila/guhit-studio</a></span></div>
       <div class="bf bf--wide"><span class="bf__k num">Download</span><span class="bf__v"><a href="#download">macOS and Windows installers</a></span></div>
       <div class="bf bf--wide"><span class="bf__k num">Made in</span><span class="bf__v">the Philippines</span></div>
+      <div class="bf"><span class="bf__k num">Made by</span><span class="bf__v">Aliteo</span></div>
+      <div class="bf"><span class="bf__k num">License</span><span class="bf__v num">AGPL-3.0</span></div>
+      <div class="bf bf--wide"><span class="bf__k num">Contact</span><span class="bf__v"><a href="https://github.com/techuila/guhit-studio/issues/new/choose">Open an issue on GitHub</a></span></div>
     </div>
     <p class="block__note">Renders and AI visuals are illustrations, not construction documents.
       Design review items are suggestions, never permit approval, structural certification or code
