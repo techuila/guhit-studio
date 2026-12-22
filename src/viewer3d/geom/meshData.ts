@@ -92,6 +92,37 @@ export function sideUv(dir: Pt): (p: P3) => Uv {
   return (p) => [(p.x * dir.x + p.y * dir.y) * 0.001, p.h * 0.001];
 }
 
+/**
+ * UV in meters for a room's floor finish, laid out from the room itself and
+ * not from the project origin: the rows run along the room's longest wall
+ * and start whole at one corner, the way a tiler sets out a floor. Plan UVs
+ * (`planUv`) would put the joints wherever the room happens to sit.
+ */
+export function roomUv(poly: Pt[]): (p: P3) => Uv {
+  let dir: Pt = { x: 1, y: 0 };
+  let longest = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    // A clear margin, so two equal walls of a square room always pick the first.
+    if (len > longest * 1.001) {
+      longest = len;
+      dir = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+    }
+  }
+  if (longest < 1e-6) return planUv;
+  const along = (p: Pt) => p.x * dir.x + p.y * dir.y;
+  const across = (p: Pt) => p.y * dir.x - p.x * dir.y;
+  let u0 = Infinity;
+  let v0 = Infinity;
+  for (const p of poly) {
+    u0 = Math.min(u0, along(p));
+    v0 = Math.min(v0, across(p));
+  }
+  return (p) => [(along(p) - u0) * 0.001, (across(p) - v0) * 0.001];
+}
+
 export interface PrismOptions {
   /** Height of the underside at a plan point, mm. */
   bottom: (p: Pt) => number;

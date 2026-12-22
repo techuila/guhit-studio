@@ -18,6 +18,7 @@ import { MANILA } from "../light/sun";
 import { buildScene, type BuiltScene } from "../scene/buildScene";
 import { MaterialLibrary } from "../scene/materials";
 import { PACK_BASE } from "../scene/pack";
+import { applyPipeLook, pipeRenderLook } from "../scene/pipeLooks";
 import type { LiveLight } from "../viewerStore";
 import { cameraRooms, lightCopies, OUTSIDE, planOf, roomLinks, type LightSpot } from "./lightSelect";
 
@@ -106,7 +107,7 @@ export async function buildRenderScene(renderer: THREE.WebGLRenderer, input: Ren
   const env = new Environment(scene);
   env.setPhysical(physical);
   env.setLight(frame);
-  env.fit(built.bounds, built.groundY, north, built.contact);
+  env.fit(built.bounds, built.groundY, north, built.contact, built.extent);
   env.setExposure(scale);
   env.prepare(renderer);
 
@@ -170,6 +171,7 @@ export async function buildRenderScene(renderer: THREE.WebGLRenderer, input: Ren
   const owned: { dispose(): void }[] = [];
   if (physical) {
     tracePipesOnce(built);
+    tracePipesReal(lib);
     // The pack's models are quantized (meshopt: normalized 8 and 16 bit,
     // interleaved). The tracer's geometry merge copies such attributes
     // without scaling them back and would draw every pack model collapsed
@@ -227,6 +229,11 @@ export async function buildRenderScene(renderer: THREE.WebGLRenderer, input: Ren
       scene.environment = env.sky.background;
       scene.background = env.sky.background;
     }
+    // The plain backdrop: the sky still lights the model, a flat color stands behind it.
+    if (env.plainBackdrop) {
+      scene.background = env.backdropColor;
+      scene.backgroundIntensity = 1;
+    }
   }
 
   // The raster fallback shades the lamps that matter from this camera.
@@ -262,6 +269,30 @@ export async function buildRenderScene(renderer: THREE.WebGLRenderer, input: Ren
  */
 export function tracePipesOnce(built: Pick<BuiltScene, "pipes">): void {
   for (const solo of built.pipes.solos.values()) solo.visible = false;
+}
+
+/**
+ * Pipes as built in the path tracer: every pipe material gets its system's
+ * real pipe (scene/pipeLooks.ts: blue PVC cold water, green PPR hot water,
+ * orange PVC drains and so on), sleeves and clamps galvanized steel, and
+ * none of them gives off light. The live view keeps the token colors with a
+ * little of each as emissive, so a pipe reads in shadow and through an X-ray
+ * shell (scene/materials.ts, `pipe`); traced, that glow would be a real
+ * light source on the wall behind every pipe. This library belongs to the
+ * render scene alone, so the live view keeps its own. Returns how many
+ * materials changed.
+ */
+export function tracePipesReal(lib: MaterialLibrary): number {
+  let changed = 0;
+  for (const mat of lib.all()) {
+    const std = mat as THREE.MeshStandardMaterial;
+    if (!std.isMeshStandardMaterial) continue;
+    const look = pipeRenderLook(std);
+    if (!look) continue;
+    applyPipeLook(std, look);
+    changed++;
+  }
+  return changed;
 }
 
 /**

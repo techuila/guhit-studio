@@ -253,7 +253,10 @@ export function Viewer3D() {
   const shell = useViewer((s) => s.shell);
   const walkRequest = useViewer((s) => s.walkRequest);
   const [contextLost, setContextLost] = useState(false);
-  const [activePreset, setActivePreset] = useState<PresetKind | null>("exterior_corner");
+  // The view a project opens in: the model look opens from above, in parallel (engine, first frame).
+  const [activePreset, setActivePreset] = useState<PresetKind | null>(() =>
+    (useViewer.getState().light.backdrop ?? "sky") === "plain" ? "axonometric" : "exterior_corner",
+  );
   const [empty, setEmpty] = useState(true);
   // A swarm drawing on an empty model: the draft is something to show.
   const draftShows = useSwarm((st) => st.showDraft && !!st.draft?.parts.some((p) => p.ids.length > 0));

@@ -111,3 +111,52 @@ describe("objects below grade", () => {
     }
   });
 });
+
+describe("the plain backdrop's slab", () => {
+  const base = fixture as unknown as DocState;
+  const build = (doc: DocState) => {
+    const lib = new MaterialLibrary();
+    const built = buildScene(doc, lib, { cutaway: false, activeLevelId: null, packModels: false });
+    const extent = built.extent;
+    const bounds = built.bounds;
+    built.kit.dispose();
+    lib.dispose();
+    return { extent, bounds };
+  };
+
+  it("reaches a lawn's width past a house that has no lot", () => {
+    const doc = structuredClone(base);
+    doc.project.elements = doc.project.elements.filter((e) => e.kind !== "lot");
+    const { extent, bounds } = build(doc);
+    expect(extent).not.toBeNull();
+    // Roof overhangs are part of what is built, so the slab starts past the walls by at least the margin.
+    expect(extent!.minX).toBeLessThanOrEqual(bounds.minX - 2500 + 1);
+    expect(extent!.maxX).toBeGreaterThanOrEqual(bounds.maxX + 2500 - 1);
+    expect(extent!.minY).toBeLessThanOrEqual(bounds.minY - 2500 + 1);
+    expect(extent!.maxY).toBeGreaterThanOrEqual(bounds.maxY + 2500 - 1);
+  });
+
+  it("stops just past a lot, which draws its own edge", () => {
+    const doc = structuredClone(base);
+    doc.project.elements = doc.project.elements.filter((e) => e.kind !== "lot");
+    const corners = [
+      { x: -6000, y: -6000 },
+      { x: 16000, y: -6000 },
+      { x: 16000, y: 14000 },
+      { x: -6000, y: 14000 },
+    ];
+    doc.project.elements.push({
+      kind: "lot",
+      id: "lot-1",
+      corners,
+      sides: corners.map(() => ({ role: "side", setback_mm: null, road_width_mm: null })),
+      grade_mm: 0,
+      north_angle_deg: 0,
+    } as unknown as Element);
+    const { extent } = build(doc);
+    expect(extent!.minX).toBeCloseTo(-6050, 0);
+    expect(extent!.maxX).toBeCloseTo(16050, 0);
+    expect(extent!.minY).toBeCloseTo(-6050, 0);
+    expect(extent!.maxY).toBeCloseTo(14050, 0);
+  });
+});

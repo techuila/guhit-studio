@@ -1,13 +1,14 @@
 // Roofs in the 3D view (lane L2): every roof of `Derived.roofs` (DECISIONS
 // D54) on the level that carries it, the roof over the top floor, lanai and
-// carport roofs alike, with gable ends, fascia and gutters; and the roof
+// carport roofs alike, with gable ends, ridge and hip caps, valley flashing,
+// fascia, gutters and downspouts; and the roof
 // decks (D26) where no roof covers them. All into the roof group, which
 // hides with the roof without a rebuild.
 
 import type { Element, Level, RoofArea, RoofGeometry } from "../../contract/bindings";
 import type { Pt } from "../geom/coords";
 import { MeshData, pushPrism } from "../geom/meshData";
-import { buildDerivedInfill, buildDerivedRoof, buildRoofTrim, fitPlane } from "../geom/roofMesh";
+import { buildDerivedInfill, buildDerivedRoof, buildDownspouts, buildRoofCaps, buildRoofTrim, fitPlane } from "../geom/roofMesh";
 import { pointInPolygon } from "../geom/polygon";
 import { ceilingHeightMm } from "../../editor2d/mount";
 import { PLINTH_MM, subtractWells, type SceneHost } from "./buildScene";
@@ -15,8 +16,10 @@ import { DECK_MM, DECK_TOPPING_MM, deckPieces, uncovered } from "./roofDeck";
 
 /** Soffit, fascia and barge boards: plain off-white, the usual painted fibre cement board look. */
 const TRIM_COLOR = "#ece9e1";
-/** Gutters: pre-painted metal. */
+/** Gutters and downspouts: pre-painted metal. */
 const GUTTER_COLOR = "#8d9196";
+/** Valley flashing: plain galvanized iron. */
+const FLASHING_COLOR = "#a9adb0";
 
 type RoofEl = Extract<Element, { kind: "roof" }>;
 
@@ -115,7 +118,7 @@ export function buildRoofs(host: SceneHost): void {
     const top = bottom + DECK_MM + DECK_TOPPING_MM;
     const md = new MeshData();
     for (const piece of pieces) pushPrism(md, piece, { bottom: () => bottom, top: () => top });
-    roofGroup.add(kit.mesh(kit.fromMeshData(md), lib.get("mat-floor-concrete", undefined, false)));
+    roofGroup.add(kit.mesh(kit.fromMeshData(md), lib.get("mat-floor-concrete")));
     if (!opts.cutaway) for (const piece of pieces) addBounds(piece, bottom, top);
   }
 
@@ -126,12 +129,18 @@ export function buildRoofs(host: SceneHost): void {
     if (md.triangleCount === 0) return;
     const legacy = el === null ? h.doc.project.roof : null;
     const material = el?.material_id ?? legacy?.material_id ?? null;
-    roofGroup.add(kit.mesh(kit.fromMeshData(md), lib.get(material, "mat-roof-longspan")));
+    // Ridge and hip caps in the covering's own material, so with the covering in one mesh.
+    const flashing = new MeshData();
+    buildRoofCaps(g, level.elevation_mm, md, flashing);
+    roofGroup.add(kit.mesh(kit.fromMeshData(md), lib.get(material, "mat-roof-plain")));
+    if (flashing.triangleCount > 0) roofGroup.add(kit.mesh(kit.fromMeshData(flashing), lib.plain(FLASHING_COLOR, 0.42, 0.8)));
     // A migrated roof keeps the 200 mm fascia Wave 1 drew; the legacy roof too.
     const fasciaMm = el ? (el.fascia?.size_mm ?? null) : 200;
     const gutterMm = el ? (el.gutter?.size_mm ?? null) : null;
     const gutter = new MeshData();
     buildRoofTrim(g, level.elevation_mm, fasciaMm, gutterMm, trim, gutter);
+    // Downspouts down the walls of the building under the roof, to the ground.
+    buildDownspouts(g, level.elevation_mm, fasciaMm, gutterMm, h.groundMm, footprintsOf(level.id), gutter);
     const fasciaMat = el?.fascia?.material_id;
     const gutterMat = el?.gutter?.material_id;
     if (trim.triangleCount > 0) roofGroup.add(kit.mesh(kit.fromMeshData(trim), fasciaMat ? lib.get(fasciaMat, undefined, false) : lib.plain(TRIM_COLOR, 0.85)));

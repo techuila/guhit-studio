@@ -210,6 +210,7 @@ const FALLBACK: Material = {
 const BUILTIN_FALLBACKS: Record<string, Partial<Material>> = {
   "mat-chb-painted": { color: "#f2efe8", roughness: 0.9 },
   "mat-tile-ceramic": { color: "#e4e0d8", roughness: 0.35, pattern: "tile" },
+  "mat-roof-plain": { color: "#5a616b", roughness: 0.8 },
   "mat-roof-longspan": { color: "#7a3b33", roughness: 0.45, metalness: 0.6, pattern: "roof_sheet" },
   "mat-glass-clear": { color: "#bfe3ee", roughness: 0.05, opacity: 0.35, pattern: "glass" },
   "mat-wood-door": { color: "#6e4428", roughness: 0.6, pattern: "wood_plank" },
@@ -487,12 +488,17 @@ export class MaterialLibrary {
   /**
    * A pipe system's material: the token color, with a little of it as
    * emissive so a pipe still reads in shadow and through an X-ray shell.
+   * `system` (a PipeSystem) rides along in `userData.pipeSystem`, so the
+   * render scene can give the pipe its real material (scene/pipeLooks.ts).
    */
-  pipe(color: string): THREE.MeshStandardMaterial {
+  pipe(color: string, system?: string): THREE.MeshStandardMaterial {
     const key = ["pipe", color, this.category].join("|");
     this.used.add(key);
     let mat = this.materials.get(key);
-    if (mat) return mat;
+    if (mat) {
+      if (system) mat.userData.pipeSystem = system;
+      return mat;
+    }
     const c = new THREE.Color();
     try {
       c.set(color);
@@ -507,6 +513,7 @@ export class MaterialLibrary {
     });
     mat.userData.glass = false;
     mat.userData.libKey = key;
+    if (system) mat.userData.pipeSystem = system;
     rememberSolid(mat, this.category);
     this.materials.set(key, mat);
     return mat;

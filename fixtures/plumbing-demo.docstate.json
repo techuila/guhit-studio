@@ -250,6 +250,17 @@
         "builtin": true
       },
       {
+        "id": "mat-roof-plain",
+        "name": "Plain roof",
+        "category": "roof",
+        "color": "#5a616b",
+        "roughness": 0.8,
+        "metalness": 0.0,
+        "opacity": 1.0,
+        "pattern": "none",
+        "builtin": true
+      },
+      {
         "id": "mat-roof-longspan",
         "name": "Long-span pre-painted metal roof",
         "category": "roof",
@@ -2016,7 +2027,7 @@
       },
       {
         "kind": "roof",
-        "id": "09e6fe8e-5f86-487b-a445-c1833411a43c",
+        "id": "cff1734b-5563-4a1a-abc0-d37b7ee8f2a8",
         "level_id": null,
         "outline": {
           "type": "top_footprint"
@@ -2026,7 +2037,7 @@
         "ridge_axis": "x",
         "overhang_mm": 600.0,
         "thickness_mm": 100.0,
-        "material_id": "mat-roof-longspan",
+        "material_id": "mat-roof-plain",
         "fascia": {
           "size_mm": 200.0,
           "material_id": null
@@ -2039,7 +2050,7 @@
       "overhang_mm": 600.0,
       "thickness_mm": 100.0,
       "ridge_axis": "x",
-      "material_id": "mat-roof-longspan"
+      "material_id": "mat-roof-plain"
     },
     "review": [],
     "opening_types": [],
@@ -3516,7 +3527,7 @@
     "stairs": [],
     "roofs": [
       {
-        "roof_id": "09e6fe8e-5f86-487b-a445-c1833411a43c",
+        "roof_id": "cff1734b-5563-4a1a-abc0-d37b7ee8f2a8",
         "level_id": "00000000-0000-4000-8000-0000000000a2",
         "planes": [
           [

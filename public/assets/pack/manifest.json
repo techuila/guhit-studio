@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-11-04T04:44:47.096Z",
+  "generated_at": "2026-12-21T20:06:59.816Z",
   "hdri": {
     "id": "pretoria_gardens",
     "name": "Pretoria Gardens",
@@ -166,15 +166,15 @@
       "source_asset_id": "CorrugatedSteel009",
       "license": "CC0 1.0",
       "physical_size_mm": [
-        15000,
-        7500
+        7500,
+        15000
       ],
       "maps": [
         "materials/mat-roof-longspan/color.jpg",
         "materials/mat-roof-longspan/normal.jpg",
         "materials/mat-roof-longspan/roughness.jpg"
       ],
-      "bytes": 235546
+      "bytes": 225964
     },
     "mat-roof-gi": {
       "id": "mat-roof-gi",
@@ -381,18 +381,17 @@
     },
     "sofa-3": {
       "file": "models/sofa-3.glb",
-      "source": "kenney",
-      "source_url": "https://kenney.nl/assets/furniture-kit",
-      "source_file": "loungeSofaLong.glb",
-      "license": "CC0 1.0",
+      "source": "authored",
+      "source_file": "assets/authored/sofa-3.py",
+      "license": "AGPL-3.0-only",
       "back_axis": "-z",
       "bbox_mm": {
         "width": 2100,
         "depth": 900,
         "height": 800
       },
-      "triangles": 186,
-      "bytes": 4920
+      "triangles": 34828,
+      "bytes": 837256
     },
     "sofa-2": {
       "file": "models/sofa-2.glb",
@@ -509,33 +508,31 @@
     },
     "wc": {
       "file": "models/wc.glb",
-      "source": "kenney",
-      "source_url": "https://kenney.nl/assets/furniture-kit",
-      "source_file": "toilet.glb",
-      "license": "CC0 1.0",
+      "source": "authored",
+      "source_file": "assets/authored/wc.py",
+      "license": "AGPL-3.0-only",
       "back_axis": "-z",
       "bbox_mm": {
         "width": 400,
         "depth": 700,
         "height": 780
       },
-      "triangles": 226,
-      "bytes": 8112
+      "triangles": 33516,
+      "bytes": 222016
     },
     "lavatory": {
       "file": "models/lavatory.glb",
-      "source": "kenney",
-      "source_url": "https://kenney.nl/assets/furniture-kit",
-      "source_file": "bathroomSink.glb",
-      "license": "CC0 1.0",
+      "source": "authored",
+      "source_file": "assets/authored/lavatory.py",
+      "license": "AGPL-3.0-only",
       "back_axis": "-z",
       "bbox_mm": {
         "width": 500,
         "depth": 420,
         "height": 200
       },
-      "triangles": 316,
-      "bytes": 7072
+      "triangles": 20344,
+      "bytes": 137168
     },
     "shower": {
       "file": "models/shower.glb",
@@ -599,48 +596,45 @@
     },
     "range": {
       "file": "models/range.glb",
-      "source": "kenney",
-      "source_url": "https://kenney.nl/assets/furniture-kit",
-      "source_file": "kitchenStove.glb",
-      "license": "CC0 1.0",
+      "source": "authored",
+      "source_file": "assets/authored/range.py",
+      "license": "AGPL-3.0-only",
       "back_axis": "-z",
       "bbox_mm": {
         "width": 600,
         "depth": 600,
         "height": 900
       },
-      "triangles": 830,
-      "bytes": 12408
+      "triangles": 33444,
+      "bytes": 229820
     },
     "refrigerator": {
       "file": "models/refrigerator.glb",
-      "source": "kenney",
-      "source_url": "https://kenney.nl/assets/furniture-kit",
-      "source_file": "kitchenFridge.glb",
-      "license": "CC0 1.0",
+      "source": "authored",
+      "source_file": "assets/authored/refrigerator.py",
+      "license": "AGPL-3.0-only",
       "back_axis": "-z",
       "bbox_mm": {
         "width": 700,
         "depth": 700,
         "height": 1750
       },
-      "triangles": 228,
-      "bytes": 7792
+      "triangles": 13264,
+      "bytes": 111420
     },
     "washing-machine": {
       "file": "models/washing-machine.glb",
-      "source": "kenney",
-      "source_url": "https://kenney.nl/assets/furniture-kit",
-      "source_file": "washer.glb",
-      "license": "CC0 1.0",
+      "source": "authored",
+      "source_file": "assets/authored/washing-machine.py",
+      "license": "AGPL-3.0-only",
       "back_axis": "-z",
       "bbox_mm": {
         "width": 600,
         "depth": 600,
         "height": 850
       },
-      "triangles": 720,
-      "bytes": 12612
+      "triangles": 28700,
+      "bytes": 201388
     },
     "plant-pot": {
       "file": "models/plant-pot.glb",

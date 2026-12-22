@@ -11,6 +11,7 @@
 import type { RailingRun, RailingStyle } from "../../contract/bindings";
 import type { Pt } from "../geom/coords";
 import { MeshData, pushPrism, type P3 } from "../geom/meshData";
+import { pushTube } from "../geom/tube";
 import { ensureCCW, signedArea, triangulate } from "../geom/polygon";
 
 /** Skirting: 100 mm tall, 12 mm proud of the wall, the usual PH tile skirting. */
@@ -93,20 +94,37 @@ export function pushSkirting(md: MeshData, poly: Pt[], doors: DoorSpan[], floorM
 
 // --------------------------------------------------------------- railings
 
-/** Railing parts, mm. */
+/**
+ * Railing parts, mm. Steel rails are round: a 45 mm handrail, 42 mm posts
+ * on base plates, 16 mm balusters and a 32 mm bottom rail; a wall handrail
+ * stands off the wall on brackets.
+ */
 export const RAIL = {
-  post: 40,
+  /** Post diameter, and its base plate's diameter and thickness. */
+  post: 42,
+  plate: 80,
+  plateT: 8,
   postEvery: 1500,
-  topW: 50,
-  topD: 40,
-  bar: 14,
+  /** Handrail diameter. `topD` is how far the handrail reaches below the rail's top. */
+  rail: 45,
+  topD: 45,
+  bar: 16,
   barEvery: 110,
+  /** The bottom rail's center above the foot, and its diameter. */
   bottomAt: 100,
+  bottomD: 32,
   glass: 12,
   glassFoot: 80,
   solid: 120,
   cap: 160,
   capD: 40,
+  /** Facets round a rail, post or bar. */
+  sides: 10,
+  barSides: 8,
+  /** Wall handrail: rail center out from the wall face, top above the nosing line, bracket spacing. */
+  wallGap: 75,
+  wallHeight: 900,
+  bracketEvery: 1100,
 } as const;
 
 /** Where a railing's parts go: steel (posts, rails, bars), glass panels, and solid parapets. */
@@ -118,8 +136,8 @@ export interface RailingMeshes {
 
 /**
  * A beam from `a` to `b` (its axis, plan mm and heights) with a horizontal
- * width `w` across it and a vertical depth `d`: a handrail, flat or along a
- * flight. The section stays vertical on a slope, as a rail's sides are.
+ * width `w` across it and a vertical depth `d`: a parapet's cap, flat or
+ * along a flight. The section stays vertical on a slope, as a cap's sides are.
  */
 export function pushBeam(md: MeshData, a: P3, b: P3, w: number, d: number): void {
   const len = Math.hypot(b.x - a.x, b.y - a.y);
@@ -147,20 +165,111 @@ export function pushBeam(md: MeshData, a: P3, b: P3, w: number, d: number): void
   md.pushQuad(b00, b01, b11, b10, along, uv);
 }
 
-/** An upright square bar centered on `p`, turned to the run's direction `dir`, from `h0` to `h1`. */
-function pushPost(md: MeshData, p: Pt, dir: Pt, size: number, h0: number, h1: number): void {
+/**
+ * A round upright on `p` from `h0` to `h1` (absolute), on a base plate when
+ * `plate`. A baluster (no plate) leaves its ends open where they sit inside
+ * the rails, and caps its top only where the cutaway cut it (`cut`).
+ */
+function pushPost(md: MeshData, p: Pt, diameter: number, h0: number, h1: number, sides: number, plate: boolean, cut = false): void {
   if (!(h1 > h0 + 0.5)) return;
-  const hx = (dir.x * size) / 2;
-  const hy = (dir.y * size) / 2;
-  const sx = (-dir.y * size) / 2;
-  const sy = (dir.x * size) / 2;
-  const sq = [
-    { x: p.x - hx - sx, y: p.y - hy - sy },
-    { x: p.x + hx - sx, y: p.y + hy - sy },
-    { x: p.x + hx + sx, y: p.y + hy + sy },
-    { x: p.x - hx + sx, y: p.y - hy + sy },
-  ];
-  pushPrism(md, sq, { bottom: () => h0, top: () => h1 });
+  pushTube(md, [{ ...p, h: h0 }, { ...p, h: h1 }], diameter / 2, { sides, capStart: plate, capEnd: plate || cut });
+  if (plate) pushTube(md, [{ ...p, h: h0 }, { ...p, h: Math.min(h0 + RAIL.plateT, h1) }], RAIL.plate / 2, { sides, capStart: false });
+}
+
+/**
+ * A round rail along the polyline `line` (plan mm, absolute heights) into
+ * `md`, cut where it would rise past `cap`. With `hang` the line is the
+ * rail's top and the tube hangs under it; otherwise the line is its axis.
+ * Open ends are cut plumb; a line that comes back to its start, uncut, is
+ * a closed loop with every corner mitered. Returns the axis pieces drawn.
+ */
+export function pushRoundRail(md: MeshData, line: readonly P3[], diameter: number, cap: number, hang: boolean, sides: number = RAIL.sides): P3[][] {
+  const r = diameter / 2;
+  // Pieces of the line under the cap.
+  const pieces: P3[][] = [];
+  let cur: P3[] = [];
+  let cut = false;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const A = line[i];
+    const B = line[i + 1];
+    const flat = Math.hypot(B.x - A.x, B.y - A.y);
+    if (Math.hypot(flat, B.h - A.h) < 1) continue;
+    // How far the tube reaches over its axis, at a plumb cut.
+    const reach = hang ? 0 : flat > 1e-9 ? (r * Math.hypot(flat, B.h - A.h)) / flat : r;
+    const top0 = A.h + reach;
+    const top1 = B.h + reach;
+    let t0 = 0;
+    let t1 = 1;
+    if (top0 > cap && top1 > cap) t1 = -1;
+    else {
+      if (top0 > cap) t0 = (cap - top0) / (top1 - top0);
+      if (top1 > cap) t1 = (cap - top0) / (top1 - top0);
+    }
+    if (t1 - t0 < 1e-3) {
+      if (cur.length > 1) pieces.push(cur);
+      cur = [];
+      cut = true;
+      continue;
+    }
+    const at = (t: number): P3 => ({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t, h: A.h + (B.h - A.h) * t });
+    if (t0 > 1e-6) {
+      if (cur.length > 1) pieces.push(cur);
+      cur = [];
+      cut = true;
+    }
+    if (cur.length === 0) cur.push(at(t0));
+    cur.push(at(t1));
+    if (t1 < 1 - 1e-6) {
+      pieces.push(cur);
+      cur = [];
+      cut = true;
+    }
+  }
+  if (cur.length > 1) pieces.push(cur);
+  const drawn: P3[][] = [];
+  for (const piece of pieces) {
+    const first = piece[0];
+    const last = piece[piece.length - 1];
+    const closed = !cut && pieces.length === 1 && piece.length > 3 && Math.hypot(first.x - last.x, first.y - last.y, first.h - last.h) < 1;
+    const pts = closed ? piece.slice(0, -1) : piece;
+    const n = pts.length;
+    // Each piece's up-facing normal in its vertical plane, plan (x, y, h).
+    const ups: [number, number, number][] = [];
+    const segs = closed ? n : n - 1;
+    for (let i = 0; i < segs; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      const run = Math.hypot(b.x - a.x, b.y - a.y);
+      const len = Math.hypot(run, b.h - a.h);
+      const rise = (b.h - a.h) / len;
+      const flat = run / len;
+      const dx = run > 1e-9 ? (b.x - a.x) / run : 0;
+      const dy = run > 1e-9 ? (b.y - a.y) / run : 0;
+      ups.push([-dx * rise, -dy * rise, flat]);
+    }
+    const axis = pts.map((p, i): P3 => {
+      if (!hang) return p;
+      if (!closed && (i === 0 || i === n - 1)) {
+        // A plumb end: the axis is r / cos(slope) under the top.
+        const u = ups[i === 0 ? 0 : segs - 1];
+        return { ...p, h: p.h - r / Math.max(u[2], 0.2) };
+      }
+      const u0 = ups[(i - 1 + segs) % segs];
+      const u1 = ups[i % segs];
+      const k = 1 + u0[0] * u1[0] + u0[1] * u1[1] + u0[2] * u1[2];
+      const o = r / Math.max(k, 0.2);
+      return { x: p.x - (u0[0] + u1[0]) * o, y: p.y - (u0[1] + u1[1]) * o, h: p.h - (u0[2] + u1[2]) * o };
+    });
+    const dir = (a: P3, b: P3): Pt => ({ x: b.x - a.x, y: b.y - a.y });
+    pushTube(md, axis, r, {
+      sides,
+      closed,
+      startCut: closed ? null : dir(axis[0], axis[1]),
+      endCut: closed ? null : dir(axis[n - 2], axis[n - 1]),
+    });
+    drawn.push(axis);
+  }
+  return drawn;
 }
 
 /**
@@ -173,6 +282,12 @@ export function pushRailing(out: RailingMeshes, run: Pick<RailingRun, "points" |
   const h = Math.max(run.height_mm, 100);
   const cap = maxTopMm ?? Infinity;
   const style: RailingStyle = run.style;
+  const r = RAIL.rail / 2;
+  if (style !== "solid") {
+    // One continuous handrail along the whole run, its top `h` over the foot.
+    pushRoundRail(out.steel, pts.map((p) => ({ x: p.x, y: p.y, h: baseMm + p.z + h })), RAIL.rail, cap, true);
+    if (style === "bars") pushRoundRail(out.steel, pts.map((p) => ({ x: p.x, y: p.y, h: baseMm + p.z + RAIL.bottomAt })), RAIL.bottomD, cap, false);
+  }
   for (let i = 0; i + 1 < pts.length; i++) {
     const A = pts[i];
     const B = pts[i + 1];
@@ -195,9 +310,9 @@ export function pushRailing(out: RailingMeshes, run: Pick<RailingRun, "points" |
       const p1 = at(t1);
       pushBeam(md, { ...p0, h: footAt(t0) + offset }, { ...p1, h: footAt(t1) + offset }, w, d);
     };
-    const upright = (md: MeshData, t: number, size: number, from: number, to: number) => {
+    const upright = (md: MeshData, t: number, size: number, from: number, to: number, sides: number, plate: boolean) => {
       const f = footAt(t);
-      pushPost(md, at(t), dir, size, f + from, Math.min(f + to, cap));
+      pushPost(md, at(t), size, f + from, Math.min(f + to, cap), sides, plate, f + to > cap);
     };
     if (style === "solid") {
       // A parapet: a wall along the edge with a wider cap.
@@ -218,11 +333,11 @@ export function pushRailing(out: RailingMeshes, run: Pick<RailingRun, "points" |
       beam(out.solid, h - RAIL.capD / 2, RAIL.cap, RAIL.capD);
       continue;
     }
-    // Posts at the start of every segment and along it; the last one closes the run.
+    // Posts at the start of every segment and along it; the last one closes
+    // the run. Each stops inside the handrail.
     const posts = Math.max(1, Math.ceil(len / RAIL.postEvery));
-    for (let k = 0; k < posts; k++) upright(out.steel, k / posts, RAIL.post, 0, h - RAIL.topD);
-    if (i + 2 === pts.length) upright(out.steel, 1, RAIL.post, 0, h - RAIL.topD);
-    beam(out.steel, h - RAIL.topD / 2, RAIL.topW, RAIL.topD);
+    for (let k = 0; k < posts; k++) upright(out.steel, k / posts, RAIL.post, 0, h - r, RAIL.sides, true);
+    if (i + 2 === pts.length) upright(out.steel, 1, RAIL.post, 0, h - r, RAIL.sides, true);
     if (style === "glass") {
       // One panel per segment between the foot and the handrail.
       const g0 = RAIL.glassFoot;
@@ -231,7 +346,7 @@ export function pushRailing(out: RailingMeshes, run: Pick<RailingRun, "points" |
         const ws = RAIL.glass / 2;
         const nx = -dir.y * ws;
         const ny = dir.x * ws;
-        const inset = Math.min(RAIL.post, len / 4);
+        const inset = Math.min(RAIL.post / 2 + 10, len / 4);
         const a = { x: A.x + dir.x * inset, y: A.y + dir.y * inset };
         const b = { x: B.x - dir.x * inset, y: B.y - dir.y * inset };
         const quad = [
@@ -245,17 +360,71 @@ export function pushRailing(out: RailingMeshes, run: Pick<RailingRun, "points" |
       }
       continue;
     }
-    // Bars: a bottom rail and upright bars between it and the top rail.
-    beam(out.steel, RAIL.bottomAt, RAIL.topD, RAIL.topD);
+    // Bars: upright balusters from the bottom rail into the handrail.
     const bars = Math.max(1, Math.floor(len / RAIL.barEvery));
     for (let k = 1; k < bars; k++) {
       const t = k / bars;
       // Leave room for the posts.
       const fromPost = (t * len) % (len / posts);
       if (fromPost < RAIL.post || len / posts - fromPost < RAIL.post) continue;
-      upright(out.steel, t, RAIL.bar, RAIL.bottomAt + RAIL.topD / 2, h - RAIL.topD);
+      upright(out.steel, t, RAIL.bar, RAIL.bottomAt, h - r, RAIL.barSides, false);
     }
   }
+}
+
+/**
+ * A handrail on a wall: a round rail whose top runs from `a` to `b` (plan
+ * points on the rail's axis, absolute heights of its top), `toWall` the
+ * plan unit vector from the rail to the wall face `RAIL.wallGap` away. Each
+ * uncut end returns into the wall; brackets (a round rose on the wall and
+ * a bent arm up under the rail) carry it every `RAIL.bracketEvery` or so.
+ * Cut at `maxTopMm` like a railing. Returns the brackets drawn.
+ */
+export function pushWallRail(md: MeshData, a: P3, b: P3, toWall: Pt, maxTopMm: number | null = null): number {
+  const cap = maxTopMm ?? Infinity;
+  const r = RAIL.rail / 2;
+  const gap = RAIL.wallGap;
+  const plan = Math.hypot(b.x - a.x, b.y - a.y);
+  if (plan < 1) return 0;
+  let t0 = 0;
+  let t1 = 1;
+  if (a.h > cap && b.h > cap) return 0;
+  if (a.h > cap) t0 = (cap - a.h) / (b.h - a.h);
+  if (b.h > cap) t1 = (cap - a.h) / (b.h - a.h);
+  if (t1 - t0 < 1e-3) return 0;
+  const at = (t: number): P3 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, h: a.h + (b.h - a.h) * t });
+  const cos = plan / Math.hypot(plan, b.h - a.h);
+  const drop = r / cos;
+  const axis = (t: number): P3 => {
+    const p = at(t);
+    return { ...p, h: p.h - drop };
+  };
+  const intoWall = (p: P3, by: number): P3 => ({ x: p.x + toWall.x * by, y: p.y + toWall.y * by, h: p.h });
+  const s = axis(t0);
+  const e = axis(t1);
+  // Returns into the wall at the ends the cutaway leaves whole; their tips are in the wall.
+  const path: P3[] = [];
+  if (t0 < 1e-6) path.push(intoWall(s, gap + 2));
+  path.push(s, e);
+  if (t1 > 1 - 1e-6 && e.h + r <= cap) path.push(intoWall(e, gap + 2));
+  const dir: Pt = { x: b.x - a.x, y: b.y - a.y };
+  pushTube(md, path, r, { sides: RAIL.sides, startCut: t0 < 1e-6 ? null : dir, endCut: path.length > 2 && t1 > 1 - 1e-6 ? null : dir });
+  // Brackets, spread evenly and kept off the ends.
+  const count = Math.max(2, Math.ceil(plan / RAIL.bracketEvery));
+  let drawn = 0;
+  for (let k = 0; k < count; k++) {
+    const t = 0.12 + (0.76 * k) / (count - 1);
+    if (t < t0 || t > t1) continue;
+    const c = axis(t);
+    const hb = c.h - 60;
+    const wall = intoWall(c, gap);
+    // The rose on the wall face.
+    pushTube(md, [wall, intoWall(c, gap - 8)].map((p) => ({ ...p, h: hb })), 28, { sides: RAIL.sides });
+    // The arm: out from the wall, then up into the rail.
+    pushTube(md, [{ ...wall, h: hb }, { ...c, h: hb }, { ...c, h: c.h - r * 0.5 }], 7, { sides: 6 });
+    drawn++;
+  }
+  return drawn;
 }
 
 // ------------------------------------------------------------------- voids

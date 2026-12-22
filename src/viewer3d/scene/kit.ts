@@ -2,6 +2,7 @@
 // geometry it creates so a rebuild can dispose all of them.
 
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { MeshData } from "../geom/meshData";
 
@@ -103,7 +104,12 @@ export class Kit {
   /**
    * Box with its center at (x, z) and its underside at `y`. Local meters.
    * With `clip`, the box is cut at the cutaway height (parent y offset given
-   * by `baseY`), or left out when it starts above it.
+   * by `baseY`), or left out when it starts above it. With `uvMeters` the
+   * box gets a geometry of its own with UVs in meters, for a material that
+   * carries a texture (a wood door); the shared unit box has UVs 0 to 1.
+   * With `bevel` (meters) its edges are rounded off, since a real frame or
+   * board has an eased edge that catches the light and a perfect one reads
+   * as drawn: that box, too, is a geometry of its own.
    */
   box(
     parent: THREE.Object3D,
@@ -115,6 +121,8 @@ export class Kit {
     y: number,
     z: number,
     clip?: { baseY: number },
+    uvMeters = false,
+    bevel = 0,
   ): THREE.Mesh | null {
     if (clip && this.cutY !== null) {
       const room = this.cutY - (clip.baseY + y);
@@ -123,8 +131,25 @@ export class Kit {
     }
     if (!(sx > 0 && sy > 0 && sz > 0)) return null;
     this.unitBox ??= this.track(new THREE.BoxGeometry(1, 1, 1));
-    const m = this.mesh(this.unitBox, material);
-    m.scale.set(sx, sy, sz);
+    let geometry: THREE.BufferGeometry = this.unitBox;
+    // A bevel needs room: a thin slat or a pane stays a plain box.
+    const radius = Math.min(bevel, Math.min(sx, sy, sz) * 0.3);
+    const soft = radius >= 0.001;
+    if (soft) geometry = this.track(new RoundedBoxGeometry(sx, sy, sz, 1, radius));
+    else if (uvMeters) geometry = this.track(this.unitBox.clone());
+    if (uvMeters) {
+      // Both geometries list their faces +x, -x, +y, -y, +z, -z, the same
+      // number of vertices each, with UVs 0 to 1 across a face.
+      const spans = [[sz, sy], [sz, sy], [sx, sz], [sx, sz], [sx, sy], [sx, sy]];
+      const uv = geometry.attributes.uv as THREE.BufferAttribute;
+      const perFace = uv.count / 6;
+      for (let i = 0; i < uv.count; i++) {
+        const [su, sv] = spans[Math.floor(i / perFace)];
+        uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+      }
+    }
+    const m = this.mesh(geometry, material);
+    if (!soft) m.scale.set(sx, sy, sz);
     m.position.set(x, y + sy / 2, z);
     parent.add(m);
     return m;

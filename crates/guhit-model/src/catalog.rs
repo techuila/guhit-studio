@@ -162,6 +162,9 @@ pub fn asset_catalog() -> Vec<CatalogItem> {
         item("washing-machine", "Washing machine", A::Appliance, 600.0, 600.0, 850.0, 0.0).rooms(&[R::Laundry, R::Kitchen, R::Bathroom]).tags("washer, washing machine, laundry, appliance").clear(700.0).pack(),
         item("plant-pot", "Potted plant", A::Plant, 500.0, 500.0, 1200.0, 0.0).rooms(LIVED).tags("plant, potted plant, green, decor").pack(),
         item("tree", "Tree", A::Plant, 3000.0, 3000.0, 5000.0, 0.0).tags("tree, garden, outdoor, landscape"),
+        item("tree-coconut", "Coconut palm", A::Plant, 4000.0, 4000.0, 8000.0, 0.0).tags("palm, coconut, niyog, tree, tropical, garden, outdoor, landscape"),
+        item("tree-banana", "Banana plant", A::Plant, 2000.0, 2000.0, 3000.0, 0.0).tags("banana, saging, plant, tropical, garden, outdoor, landscape"),
+        item("shrub-bougainvillea", "Bougainvillea", A::Plant, 1500.0, 1500.0, 1500.0, 0.0).tags("bougainvillea, shrub, flowering, bush, garden, outdoor, landscape"),
         item("car-sedan", "Car, sedan", A::Vehicle, 1800.0, 4500.0, 1450.0, 0.0).rooms(&[R::Garage]).tags("car, sedan, vehicle, carport").clear(600.0),
         // Plumbing and utility fixtures.
         item("floor-drain", "Floor drain", A::Sanitary, 150.0, 150.0, 20.0, 0.0).tags("drain, floor drain, plumbing"),

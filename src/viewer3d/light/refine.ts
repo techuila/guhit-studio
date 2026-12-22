@@ -54,16 +54,22 @@ const METER_FRAG = /* glsl */ `
     // The live view averages log luminance per tap; a noisy path traced
     // image averages light first (MEAN_FIRST), so black, unconverged pixels
     // do not drag the reading down.
+    // A tap counts by its alpha: the plain backdrop (engine/environment.ts)
+    // writes 0, so a light backdrop does not darken the model in front of it.
     float sum = 0.0;
+    float cover = 0.0;
     for (int y = 0; y < TAPS; y++) {
       for (int x = 0; x < TAPS; x++) {
         vec2 uv = vUv + (vec2(float(x), float(y)) - 0.5 * float(TAPS - 1)) / (float(TAPS) * cells);
-        vec3 c = texture2D(map, uv).rgb;
-        float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
+        vec4 t = texture2D(map, uv);
+        float l = max(dot(t.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
         #if MEAN_FIRST
           sum += l;
+          cover += 1.0;
         #else
-          sum += log2(l);
+          float a = clamp(t.a, 0.0, 1.0);
+          sum += a * log2(l);
+          cover += a;
         #endif
       }
     }
@@ -71,10 +77,10 @@ const METER_FRAG = /* glsl */ `
     #if MEAN_FIRST
       float lg = log2(max(sum / n, 1e-6));
     #else
-      float lg = sum / n;
+      float lg = cover > 0.0 ? sum / cover : 0.0;
     #endif
-    // log2 luminance from -16 to +8 in 8 bits.
-    gl_FragColor = vec4(clamp((lg + 16.0) / 24.0, 0.0, 1.0), 0.0, 0.0, 1.0);
+    // log2 luminance from -16 to +8 in 8 bits, and how much of the cell counts.
+    gl_FragColor = vec4(clamp((lg + 16.0) / 24.0, 0.0, 1.0), cover / n, 0.0, 1.0);
   }
 `;
 
@@ -143,12 +149,14 @@ export async function meterTexture(
       const dx = (x + 0.5) / METER_W - 0.5;
       const dy = (y + 0.5) / METER_H - 0.5;
       // Center weighted: the middle counts about twice the corners.
-      const w = 1 - 0.55 * Math.min(1, (dx * dx + dy * dy) * 4);
-      sum += w * ((data[(y * METER_W + x) * 4] / 255) * 24 - 16);
+      const i = (y * METER_W + x) * 4;
+      const w = (1 - 0.55 * Math.min(1, (dx * dx + dy * dy) * 4)) * (data[i + 1] / 255);
+      sum += w * ((data[i] / 255) * 24 - 16);
       weights += w;
     }
   }
-  return weights > 0 ? sum / weights : null;
+  // Next to nothing to read (a model far away on the plain backdrop): no reading.
+  return weights > METER_W * METER_H * 0.004 ? sum / weights : null;
 }
 
 /** The small target `meterTexture` draws into. */

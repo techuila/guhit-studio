@@ -182,7 +182,8 @@ pub fn furniture(key: &str, w: f64, d: f64, built_in: Option<&BuiltInParams>, n:
         "plant-pot" => s.plant(w.min(d) / 2.0, 8, 0.45, 0.42, 0.16),
         "plant-leafy" => s.plant(w.min(d) / 2.0, 9, 0.24, 0.5, 0.2),
         "plant-succulent" => s.plant(w.min(d) / 2.0, 12, 0.2, 0.55, 0.13),
-        "tree" | "tree-flowering" => s.tree(w.min(d) / 2.0),
+        "tree" | "tree-flowering" | "tree-coconut" | "tree-banana" => s.tree(w.min(d) / 2.0),
+        "shrub-bougainvillea" => s.plant(w.min(d) / 2.0, 9, 0.24, 0.5, 0.2),
         "car-sedan" => s.car(w, d),
         // The mirrors stand 90 mm out of the body: the body is narrower.
         "car-covered" => s.car(w - 180.0, d),

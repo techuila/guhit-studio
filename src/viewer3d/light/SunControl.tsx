@@ -16,7 +16,7 @@ import { useApp } from "../../state/store";
 import { Segmented, Switch, useRovingGroup } from "../../ui/controls";
 import { useSlidingIndicator } from "../../ui/motionDom";
 import { usePresence } from "../../ui/motion";
-import { useViewer, type LampMode } from "../viewerStore";
+import { useViewer, type Backdrop, type LampMode } from "../viewerStore";
 import { currentYear } from "./model";
 import { clockLabel, compassLabel, dateLabel, sunPosition, sunTimes } from "./sun";
 import vs from "../Viewer3D.module.css";
@@ -48,6 +48,11 @@ const SKY_OPTIONS: Array<{ value: SkyKind; label: string; tip: string }> = [
   { value: "clear", label: "Clear", tip: "A physical sky that follows the sun" },
   { value: "cloudy", label: "Cloudy", tip: "Overcast: soft light, faint shadows" },
   { value: "photo", label: "Photo", tip: "A photographed sky, turned to the sun" },
+];
+
+const BACKDROP_OPTIONS: Array<{ value: Backdrop; label: string; tip: string }> = [
+  { value: "plain", label: "Model", tip: "The model on a plain backdrop, like a scale model" },
+  { value: "sky", label: "Outdoors", tip: "The sky above and a lawn all around" },
 ];
 
 const LAMP_OPTIONS: Array<{ value: LampMode; label: string; tip: string }> = [
@@ -328,6 +333,17 @@ function SunPopover(props: {
       <div className={s.section}>
         <span className={s.label}>Sky</span>
         <Segmented label="Sky" stretch value={light.sky} options={SKY_OPTIONS.map((o) => ({ ...o }))} onChange={(sky) => setLight({ sky })} />
+      </div>
+
+      <div className={s.section}>
+        <span className={s.label}>Backdrop</span>
+        <Segmented
+          label="Backdrop"
+          stretch
+          value={light.backdrop ?? "sky"}
+          options={BACKDROP_OPTIONS.map((o) => ({ ...o }))}
+          onChange={(backdrop) => setLight({ backdrop })}
+        />
       </div>
 
       <div className={s.section}>

@@ -36,9 +36,12 @@ the app, and is attached to every release.
 
 Other licenses
 --------------
-- 3D assets (HDRI sky, PBR materials, furniture models) in assets/ and
-  public/assets/pack/ are CC0 1.0 (public domain dedication), from Poly Haven,
-  Kenney and ambientCG. See assets/ASSETS.md for each file and its source.
+- Downloaded 3D assets (HDRI sky, PBR materials, furniture models) in assets/
+  and public/assets/pack/ are CC0 1.0 (public domain dedication), from Poly
+  Haven, Kenney and ambientCG. See assets/ASSETS.md for each file and its source.
+- Original models in assets/authored/, including their scripts, textures and
+  previews, and pack models marked source "authored" in manifest.json use
+  AGPL-3.0-only, the repository license above. They are not CC0 downloads.
 - The website fonts in site/assets/fonts/ (Archivo, JetBrains Mono) are under
   the SIL Open Font License 1.1. The license texts sit beside the fonts.
 - The vendored skill in .agents/skills/design-motion-principles/ is MIT,

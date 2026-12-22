@@ -110,6 +110,26 @@ function contactTexture(size: number): THREE.CanvasTexture {
 const GROUND_ALBEDO = 0.12;
 /** How far under the horizon the photo's ground color is read, degrees. */
 const GROUND_BAND_DEG = 12;
+/** The plain backdrop's slab under the model: flat lawn color, and how deep it is, m. */
+const BASE_COLOR = "#aecb93";
+const BASE_DEPTH_M = 0.35;
+/** Past the model's footprint when the scene gives no extent, m. */
+const BASE_MARGIN_M = 2.5;
+/**
+ * The plain backdrop behind the model, as scene light before the tone map
+ * (AgX at `TONE_EXPOSURE` shows 1.5 as a light warm grey): day and night.
+ */
+const PAPER_DAY = new THREE.Color(1.55, 1.56, 1.6);
+const PAPER_NIGHT = new THREE.Color(0.016, 0.022, 0.036);
+
+/** Plan rectangle, mm. */
+export interface PlanRect {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
 /** The lawn texture of the ground disc (assets/ASSETS.md), not a project material. */
 export const GROUND_PRESET = "mat-ground-grass";
 /** Lawn tile, meters, and the larger scale the second sample breaks its repeat with. */
@@ -364,6 +384,11 @@ export class Environment {
   private hemi: THREE.HemisphereLight;
   private ground: THREE.Mesh;
   private contact: THREE.Mesh;
+  /** The plain backdrop: a slab under the model and a flat color behind it, in place of the lawn and the sky. */
+  private base: THREE.Mesh;
+  private paper: THREE.Mesh;
+  private plain = false;
+  private readonly paperColor = new THREE.Color().copy(PAPER_DAY);
   private disposables: { dispose(): void }[] = [];
 
   /** Baked HDRI light and the JPG sky, for the photo sky. Kept for the life of the engine. */
@@ -379,7 +404,7 @@ export class Environment {
   /** The dev harness can keep the photo sky off to compare looks. */
   private hdriWanted = true;
   private cb: EnvironmentCallbacks | null = null;
-  private lastFit: { bounds: ModelBounds; groundY: number; contact: { minX: number; minY: number; maxX: number; maxY: number } | null } | null = null;
+  private lastFit: { bounds: ModelBounds; groundY: number; contact: PlanRect | null; extent: PlanRect | null } | null = null;
 
   /** The light being shown, and its pre-exposure scale. */
   private frame: LightFrame | null = null;
@@ -468,9 +493,59 @@ export class Environment {
     this.sun.shadow.normalBias = 0.045;
     this.sun.shadow.radius = 3;
 
-    this.group.add(this.ground, this.contact, this.hemi, this.sun, this.sun.target);
+    // The plain backdrop's slab: its top is the ground, so the site sits on it as on the lawn.
+    const baseGeo = new THREE.BoxGeometry(1, 1, 1);
+    baseGeo.translate(0, -0.5, 0);
+    // Pushed back in depth: from a long lens far away, the asphalt 12 mm above it must still win.
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: BASE_COLOR,
+      roughness: 1,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 24,
+    });
+    if (ao) hookAo(baseMat, ao);
+    this.base = new THREE.Mesh(baseGeo, baseMat);
+    this.base.name = "base";
+    this.base.receiveShadow = true;
+    this.base.raycast = () => {};
+    this.base.visible = false;
+    if (ao) this.base.layers.enable(AO_LAYER);
+
+    // The flat color behind everything: a screen filling quad drawn first. It
+    // is tone mapped like the model, so a refined frame (light/refine.ts
+    // tone maps its average) shows the same color as a plain one.
+    const paperGeo = new THREE.PlaneGeometry(2, 2);
+    const paperMat = new THREE.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { color: { value: this.paperColor } },
+      vertexShader: /* glsl */ `
+        void main() {
+          gl_Position = vec4(position.xy, 1.0, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 color;
+        void main() {
+          // Alpha 0: the exposure meter (light/refine.ts) leaves the backdrop out.
+          gl_FragColor = vec4(color, 0.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    this.paper = new THREE.Mesh(paperGeo, paperMat);
+    this.paper.name = "paper";
+    this.paper.frustumCulled = false;
+    this.paper.renderOrder = -1000;
+    this.paper.raycast = () => {};
+    this.paper.visible = false;
+
+    this.group.add(this.ground, this.base, this.paper, this.contact, this.hemi, this.sun, this.sun.target);
     scene.add(this.group);
-    this.disposables.push(groundAlpha, groundGeo, groundMat, contactTex, contactGeo, contactMat);
+    this.disposables.push(groundAlpha, groundGeo, groundMat, contactTex, contactGeo, contactMat, baseGeo, baseMat, paperGeo, paperMat);
     // The lawn texture comes with the pack, async; the flat color stands in.
     this.unsubscribeGround = texturePack.onLoad((id) => {
       if (id === GROUND_PRESET && this.applyGrass()) this.cb?.onGroundReady?.();
@@ -526,6 +601,8 @@ export class Environment {
    */
   setLight(frame: LightFrame): void {
     this.frame = frame;
+    this.plain = frame.backdrop === "plain";
+    this.paperColor.copy(PAPER_NIGHT).lerp(PAPER_DAY, frame.daylight);
     const d = frame.sunDir;
     // Plan (x east, y north, z up) to world (x, up, -north).
     this.sunDir.set(d.x, d.z, -d.y).normalize();
@@ -535,6 +612,7 @@ export class Environment {
     this.sun.shadow.radius = frame.sky === "cloudy" ? 8 : 3;
     this.refit();
     this.applyLevels();
+    this.applyBackdrop();
   }
 
   /**
@@ -543,8 +621,28 @@ export class Environment {
    */
   setPhysical(on: boolean): void {
     this.physical = on;
+    this.applyBackdrop();
     this.contact.visible = !on && (this.lastFit?.contact ?? null) !== null;
     this.applyLevels();
+  }
+
+  /** The plain backdrop is on: no sky behind the model and no endless lawn under it. */
+  get plainBackdrop(): boolean {
+    return this.plain;
+  }
+
+  /** The plain backdrop's color as scene light, for a scene that draws its own background (the path tracer's). */
+  get backdropColor(): THREE.Color {
+    return this.paperColor;
+  }
+
+  /** Lawn and sky, or the slab and the flat color. The path tracer draws its own background. */
+  private applyBackdrop(): void {
+    this.ground.visible = !this.plain;
+    this.base.visible = this.plain;
+    this.paper.visible = this.plain && !this.physical;
+    if (this.plain) this.scene.background = null;
+    else if (this.scene.background === null) this.applySky();
   }
 
   /** Pre-exposure scale for every light and the sky (light/model.ts). */
@@ -599,6 +697,8 @@ export class Environment {
       this.scene.backgroundRotation.set(0, 0, 0);
       this.scene.environmentRotation.set(0, 0, 0);
     }
+    // The plain backdrop keeps the sky's light and hides the sky itself.
+    if (this.plain) this.scene.background = null;
     this.applyLevels();
   }
 
@@ -737,7 +837,7 @@ export class Environment {
 
   private refit(): void {
     const f = this.lastFit;
-    if (f) this.fit(f.bounds, f.groundY, 0, f.contact);
+    if (f) this.fit(f.bounds, f.groundY, 0, f.contact, f.extent);
   }
 
   /**
@@ -748,9 +848,10 @@ export class Environment {
     bounds: ModelBounds,
     groundY: number,
     _northAngleDeg: number,
-    contact: { minX: number; minY: number; maxX: number; maxY: number } | null,
+    contact: PlanRect | null,
+    extent: PlanRect | null = null,
   ): void {
-    this.lastFit = { bounds, groundY, contact };
+    this.lastFit = { bounds, groundY, contact, extent };
     const cx = (bounds.minX + bounds.maxX) / 2000;
     const cz = -(bounds.minY + bounds.maxY) / 2000;
     const sx = (bounds.maxX - bounds.minX) / 1000;
@@ -762,6 +863,12 @@ export class Environment {
     this.ground.scale.set(groundR, 1, groundR);
     this.sizeGrass();
     this.ground.position.set(cx, groundY, cz);
+
+    // The slab covers everything that stands on the ground (`extent`), or the model and a margin.
+    const m = BASE_MARGIN_M * 1000;
+    const e = extent ?? { minX: bounds.minX - m, minY: bounds.minY - m, maxX: bounds.maxX + m, maxY: bounds.maxY + m };
+    this.base.scale.set(Math.max((e.maxX - e.minX) / 1000, 1), BASE_DEPTH_M, Math.max((e.maxY - e.minY) / 1000, 1));
+    this.base.position.set((e.minX + e.maxX) / 2000, groundY, -(e.minY + e.maxY) / 2000);
 
     this.contact.visible = contact !== null && !this.physical;
     if (contact) {

@@ -96,6 +96,16 @@ export interface PackTextureSet {
 
 const NAMED = ["color", "normal", "roughness"] as const;
 
+/**
+ * Presets that have no maps of their own and borrow another preset's, at
+ * their own size. A door leaf is one board face about 0.9 m wide, so the
+ * cladding's grain is laid once across it and once up it: at the cladding's
+ * own 600 mm repeat the same knot would show four times up a door.
+ */
+const PACK_ALIAS: Record<string, { from: string; size_mm: [number, number] }> = {
+  "mat-wood-door": { from: "mat-wood-cladding", size_mm: [900, 2400] },
+};
+
 /** Below this much spread a map carries no pattern at all, only a flat tone. */
 const FLAT_LIMIT = 0.008;
 
@@ -208,7 +218,8 @@ class TexturePack {
   private async load(presetId: string): Promise<void> {
     try {
       const mf = await loadPackManifest();
-      const entry = mf?.materials?.[presetId];
+      const alias = PACK_ALIAS[presetId];
+      const entry = mf?.materials?.[alias?.from ?? presetId];
       const files = entry?.maps ?? [];
       const colorFile = files.find((f) => f.endsWith("/color.jpg"));
       if (!entry || !colorFile || typeof document === "undefined") {
@@ -241,7 +252,7 @@ class TexturePack {
       }
       // A 400 x 200 mm block repeats every 0.4 x 0.2 m of geometry, and the
       // geometry's UVs are already in meters, so repeat is 1 / tile size.
-      const [tw, th] = entry.physical_size_mm ?? [1000, 1000];
+      const [tw, th] = alias?.size_mm ?? entry.physical_size_mm ?? [1000, 1000];
       const repeat = new THREE.Vector2(1000 / Math.max(tw, 1), 1000 / Math.max(th, 1));
       for (const t of [map, normalMap, roughnessMap]) {
         if (t) t.repeat.copy(repeat);
