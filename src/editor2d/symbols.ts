@@ -1202,7 +1202,12 @@ export function drawAssetSymbol(ctx: Ctx, key: string, w: number, d: number, px:
       return "";
     case "tree":
     case "tree-flowering":
+    case "tree-coconut":
+    case "tree-banana":
       tree(ctx, Math.min(w, d) / 2, px);
+      return "";
+    case "shrub-bougainvillea":
+      plant(ctx, Math.min(w, d) / 2, 9, 0.24, 0.5, 0.2);
       return "";
     case "car-sedan":
       car(ctx, w, d);

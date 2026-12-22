@@ -53,7 +53,7 @@ pub const WINDOW_DEFAULT: (f64, f64, f64) = (1200.0, 1200.0, 900.0);
 
 pub const MAT_WALL_DEFAULT: &str = "mat-chb-painted";
 pub const MAT_FLOOR_DEFAULT: &str = "mat-tile-ceramic";
-pub const MAT_ROOF_DEFAULT: &str = "mat-roof-longspan";
+pub const MAT_ROOF_DEFAULT: &str = "mat-roof-plain";
 
 pub fn default_settings() -> ProjectSettings {
     ProjectSettings {
@@ -218,7 +218,9 @@ pub fn default_materials() -> Vec<Material> {
         mat("mat-floor-concrete", "Polished concrete", C::Floor, "#b3b1ab", 0.4, 0.0, 1.0, P::Concrete),
         // Outdoor decks on the ground: a site kit paving (ambientCG texture in the pack).
         mat("mat-paving-stone", "Paving stones", C::Floor, "#a9a49a", 0.85, 0.0, 1.0, P::Tile),
-        mat(MAT_ROOF_DEFAULT, "Long-span pre-painted metal roof", C::Roof, "#7a3b33", 0.45, 0.6, 1.0, P::RoofSheet),
+        // The default: a smooth roof in a neutral slate, with no profile to place it in one country.
+        mat(MAT_ROOF_DEFAULT, "Plain roof", C::Roof, "#5a616b", 0.8, 0.0, 1.0, P::None),
+        mat("mat-roof-longspan", "Long-span pre-painted metal roof", C::Roof, "#7a3b33", 0.45, 0.6, 1.0, P::RoofSheet),
         mat("mat-roof-gi", "GI corrugated sheet", C::Roof, "#aab0b5", 0.4, 0.8, 1.0, P::RoofSheet),
         mat("mat-roof-clay-tile", "Clay roof tile", C::Roof, "#b0583a", 0.8, 0.0, 1.0, P::RoofTile),
         mat("mat-roof-concrete-deck", "Concrete roof deck", C::Roof, "#c4c2bc", 0.85, 0.0, 1.0, P::Concrete),

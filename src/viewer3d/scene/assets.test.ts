@@ -415,3 +415,104 @@ describe("kit rounds", () => {
     expect(m.scale.y).toBeCloseTo(0.5, 6);
   });
 });
+
+describe("garden plants", () => {
+  const PLANTS = ["tree", "tree-flowering", "tree-coconut", "tree-banana", "shrub-bougainvillea", "hedge"];
+  /** Every mesh's color and vertices, in a stable order: two equal builds give equal strings. */
+  const signature = (g: THREE.Object3D) =>
+    meshes(g)
+      .map((m) => `${(m.material as THREE.MeshStandardMaterial).color.getHexString()}:${Array.from(m.geometry.getAttribute("position").array, (v) => v.toFixed(5)).join(",")}`)
+      .sort()
+      .join("|");
+  const colors = (g: THREE.Object3D) => new Set(meshes(g).map((m) => (m.material as THREE.MeshStandardMaterial).color.getHexString()));
+
+  it("are catalog items with a form of their own", () => {
+    for (const key of PLANTS) {
+      expect(item(key).w, key).toBeGreaterThan(0);
+      expect(KNOWN_ASSET_KEYS, key).toContain(key);
+    }
+    expect(item("tree-coconut")).toMatchObject({ w: 4000, d: 4000, h: 8000 });
+    expect(item("tree-banana")).toMatchObject({ w: 2000, d: 2000, h: 3000 });
+    expect(item("shrub-bougainvillea")).toMatchObject({ w: 1500, d: 1500, h: 1500 });
+  });
+
+  it("stay under the triangle cap, far richer than four balls", () => {
+    const counts: Record<string, number> = {};
+    for (const key of PLANTS) {
+      const n = triangles(build(item(key)).g);
+      counts[key] = n;
+      expect(n, key).toBeLessThan(3000);
+      expect(n, key).toBeGreaterThan(600);
+    }
+    // At other sizes too: a long hedge and a tall, narrow palm.
+    expect(triangles(build(item("hedge"), { width_mm: 12000, depth_mm: 800, height_mm: 1800 }).g)).toBeLessThan(3000);
+    expect(triangles(build(item("hedge"), { width_mm: 400, depth_mm: 300, height_mm: 400 }).g)).toBeLessThan(3000);
+    expect(triangles(build(item("tree-coconut"), { width_mm: 2500, depth_mm: 2500, height_mm: 12000 }).g)).toBeLessThan(3000);
+    console.info("garden plant triangles", counts);
+  });
+
+  it("draw the same plant on every build, and a different one for another asset", () => {
+    for (const key of PLANTS) {
+      const a = signature(build(item(key)).g);
+      expect(signature(build(item(key)).g), key).toBe(a);
+      expect(signature(build(item(key), { id: `other-${key}` }).g), key).not.toBe(a);
+    }
+  });
+
+  it("stand on the ground inside their box at any size", () => {
+    const sizes: Partial<Asset>[] = [{}, { width_mm: 1000, depth_mm: 800, height_mm: 900 }, { width_mm: 6000, depth_mm: 2500, height_mm: 9000 }];
+    for (const key of PLANTS) {
+      for (const patch of sizes) {
+        const it = item(key);
+        const { g } = build(it, patch);
+        const w = (patch.width_mm ?? it.w) / 1000;
+        const d = (patch.depth_mm ?? it.d) / 1000;
+        const h = (patch.height_mm ?? it.h) / 1000;
+        const box = new THREE.Box3().setFromObject(g);
+        const label = `${key} ${w}x${d}x${h}`;
+        expect(box.min.y, label).toBeGreaterThanOrEqual(-1e-6);
+        // Something touches the ground: a trunk, stems, the hedge's soil.
+        expect(box.min.y, label).toBeLessThan(0.01);
+        expect(box.max.y, label).toBeLessThanOrEqual(h + 1e-4);
+        expect(box.max.y, label).toBeGreaterThan(h * 0.85);
+        expect(box.min.x, label).toBeGreaterThanOrEqual(-w / 2 - 1e-4);
+        expect(box.max.x, label).toBeLessThanOrEqual(w / 2 + 1e-4);
+        expect(box.min.z, label).toBeGreaterThanOrEqual(-d / 2 - 1e-4);
+        expect(box.max.z, label).toBeLessThanOrEqual(d / 2 + 1e-4);
+        // The crown fills most of the footprint (a round crown, its narrow side).
+        expect(Math.min(box.max.x - box.min.x, box.max.z - box.min.z), label).toBeGreaterThan(Math.min(w, d) * 0.7);
+        for (const m of meshes(g)) {
+          const pos = m.geometry.getAttribute("position");
+          for (let i = 0; i < pos.count; i++) expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i)), label).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("give every plant a bark or stem and at least three shades of its leaves", () => {
+    expect(colors(build(item("tree")).g).size).toBeGreaterThanOrEqual(4);
+    expect(colors(build(item("tree-coconut")).g).size).toBeGreaterThanOrEqual(6);
+    expect(colors(build(item("tree-banana")).g).size).toBeGreaterThanOrEqual(5);
+    expect(colors(build(item("hedge")).g).size).toBeGreaterThanOrEqual(5);
+    // The bougainvillea flowers: magenta bracts over green.
+    expect(colors(build(item("shrub-bougainvillea")).g)).toContain("c42a7c");
+  });
+
+  it("puts the hedge's leaves on stems, clear of the ground", () => {
+    const { g } = build(item("hedge"));
+    const stems = meshes(g).find((m) => (m.material as THREE.MeshStandardMaterial).color.getHexString() === "5a4632")!;
+    expect(stems).toBeDefined();
+    expect(new THREE.Box3().setFromObject(stems).min.y).toBeCloseTo(0, 4);
+    for (const m of meshes(g)) {
+      const hex = (m.material as THREE.MeshStandardMaterial).color.getHexString();
+      if (hex === "5a4632" || hex === "4a3b2d") continue;
+      expect(new THREE.Box3().setFromObject(m).min.y, hex).toBeGreaterThan(0.1);
+    }
+  });
+
+  it("leaves out what is above the cutaway when a plant stands indoors", () => {
+    const { g } = build(item("tree-banana"), {}, 1.2);
+    expect(new THREE.Box3().setFromObject(g).max.y).toBeLessThanOrEqual(1.2 + 1e-4);
+    expect(triangles(g)).toBeGreaterThan(12);
+  });
+});

@@ -7,7 +7,7 @@ import * as THREE from "three";
 import type { Asset, AssetCategory, DocState, Footprint, LayerKey, Level, Opening, Project, Wall } from "../../contract/bindings";
 import { planRotationToWorld, planToWorld, type Pt } from "../geom/coords";
 import { EMPTY_BOUNDS, type ModelBounds } from "../geom/cameraMath";
-import { MeshData, pushPrism } from "../geom/meshData";
+import { MeshData, pushPrism, roomUv } from "../geom/meshData";
 import { boundsOf, clipHalfPlane, ensureCCW, offsetPolygon, orientedRect, pointInPolygon, signedArea } from "../geom/polygon";
 import { buildWallMesh } from "../geom/wallMesh";
 import { buildAssetForm, lampAnchor, type LampInfo } from "./assets";
@@ -20,6 +20,7 @@ import { buildOpening } from "./openings";
 import { buildPipeGhost, buildPipes, PipeScene } from "./pipes";
 import { buildRoofs } from "./roofs";
 import { buildSiteKit } from "./siteKit";
+import { buildSite, lotOf } from "./site";
 import { buildStair, buildStairs } from "./stairs";
 import { defaultAnchor, fixtureSize, lampOptics, type LampSpec, type RoomSpec } from "../light/fixtures";
 import { buildTourPreview } from "../tour/pathPreview";
@@ -27,6 +28,7 @@ import { stairsOf, stairWells } from "../walk/stairs";
 import { ceilingHeightMm } from "../../editor2d/mount";
 import { deckFinish, slabsOf } from "./slabs";
 import { convexPieces, pushRailing, pushSkirting, type DoorSpan, type RailingMeshes } from "./trim";
+import { CEILING_THICK_MM, pushBaseBand, pushCeiling, pushCoping, pushCornice, pushLining, pushThreshold, type OpeningSpan } from "./shell";
 
 /**
  * The layer a placed object is on, by category: lighting and electrical
@@ -43,6 +45,8 @@ export function assetLayerKey(category: AssetCategory): LayerKey {
 export const PLINTH_MM = 150;
 export const CUTAWAY_MM = 1200;
 const FLOOR_FINISH_MM = 12;
+/** A ceiling with no finish of its own: flat white paint, a touch warm. */
+const CEILING_COLOR = "#f4f2ec";
 
 /**
  * `Derived.footprints` holds every closed building on `levelId`, largest
@@ -109,6 +113,8 @@ export interface BuiltScene {
   groundY: number;
   /** Plan bounds of the building on the ground (mm), for the soft contact shadow. Null when there is none. */
   contact: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  /** Plan bounds of everything built, the lot and its street included (mm): the plain backdrop's slab covers it. Null when empty. */
+  extent: { minX: number; minY: number; maxX: number; maxY: number } | null;
   kit: Kit;
   /** Meshes by element id, for highlighting. */
   byElement: Map<string, THREE.Mesh[]>;
@@ -188,6 +194,9 @@ function hash32(s: string): string {
   return (h >>> 0).toString(36);
 }
 
+/** Past everything built, to the edge of the plain backdrop's slab, mm: with a lot (it draws its own edge) and without. */
+const EXTENT_PAD_MM = { lot: 50, open: 2500 };
+
 export function buildScene(doc: DocState, lib: MaterialLibrary, opts: BuildOptions): BuiltScene {
   const { project, derived } = doc;
   const kit = new Kit();
@@ -237,6 +246,31 @@ export function buildScene(doc: DocState, lib: MaterialLibrary, opts: BuildOptio
   const slabsOn = visible("slabs");
   // Doors per level on their walls' centerlines: the gaps in the skirting.
   // Walls are only cut for doors while the openings layer is shown.
+  const openingSpans = new Map<string, OpeningSpan[]>();
+  /** Every opening on a level, on its wall's centerline: what a room's wall finish is cut around. */
+  const openingSpansOn = (levelId: string): OpeningSpan[] => {
+    let list = openingSpans.get(levelId);
+    if (list) return list;
+    list = [];
+    if (visible("openings")) {
+      for (const [wallId, ops] of openingsByWall) {
+        const wall = walls.get(wallId);
+        if (!wall || wall.role === "site" || (levels.get(wall.level_id) ?? lowest)?.id !== levelId) continue;
+        const len = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+        if (!(len > 1)) continue;
+        const ux = (wall.end.x - wall.start.x) / len;
+        const uy = (wall.end.y - wall.start.y) / len;
+        for (const o of ops) {
+          const at = (u: number): Pt => ({ x: wall.start.x + ux * u, y: wall.start.y + uy * u });
+          const door = o.opening_type === "door";
+          const bottom = door ? 0 : Math.max(o.sill_mm, 0);
+          list.push({ a: at(o.offset_mm - o.width_mm / 2), b: at(o.offset_mm + o.width_mm / 2), halfThick: wall.thickness_mm / 2, bottom, top: Math.max(o.sill_mm, 0) + o.height_mm });
+        }
+      }
+    }
+    openingSpans.set(levelId, list);
+    return list;
+  };
   const doorSpans = new Map<string, DoorSpan[]>();
   const doorSpansOn = (levelId: string): DoorSpan[] => {
     let list = doorSpans.get(levelId);
@@ -306,8 +340,19 @@ export function buildScene(doc: DocState, lib: MaterialLibrary, opts: BuildOptio
       const outline = outlines.get(wall.id);
       const pts = outline && outline.length >= 3 ? outline : [wall.start, wall.end];
       acc.add(pts, level.elevation_mm - drop, level.elevation_mm + (cut ?? height));
-      // A fence never sizes the roof.
-      if (site) continue;
+      // A fence never sizes the roof, and it ends in a coping.
+      if (site) {
+        if (cut === null && outline && outline.length >= 3) {
+          const cap = new MeshData();
+          pushCoping(cap, outline, level.elevation_mm + height);
+          if (cap.triangleCount > 0) {
+            const m = kit.mesh(kit.fromMeshData(cap), lib.get("mat-concrete-fairface"), wall.id);
+            if (locked(wallLayer)) m.userData.locked = true;
+            root.add(m);
+          }
+        }
+        continue;
+      }
       const list = wallOutlinesByLevel.get(level.id) ?? [];
       list.push(...pts);
       wallOutlinesByLevel.set(level.id, list);
@@ -369,8 +414,27 @@ export function buildScene(doc: DocState, lib: MaterialLibrary, opts: BuildOptio
           top: () => level.elevation_mm,
         });
       }
-      root.add(kit.mesh(kit.fromMeshData(md), lib.get("mat-floor-concrete", undefined, false)));
+      root.add(kit.mesh(kit.fromMeshData(md), lib.get("mat-floor-concrete")));
       acc.add(fp, level.elevation_mm - depth, level.elevation_mm);
+      // The foot of the outside walls, proud of them between ground and
+      // floor. A hair under the floor, so its top never fights the slab's.
+      if (level === lowest && visible("walls")) {
+        const band = new MeshData();
+        pushBaseBand(band, fp, level.elevation_mm - depth, level.elevation_mm - 2);
+        if (band.triangleCount > 0) root.add(kit.mesh(kit.fromMeshData(band), lib.get("mat-concrete-fairface")));
+      }
+    }
+  }
+  // A stone threshold in every doorway, flush with the floor finish.
+  if (visible("walls")) {
+    for (const level of sortedLevels) {
+      if (!levelShown(level)) continue;
+      const sills = new MeshData();
+      for (const span of openingSpansOn(level.id)) if (span.bottom === 0) pushThreshold(sills, span, level.elevation_mm, FLOOR_FINISH_MM);
+      if (sills.triangleCount === 0) continue;
+      const m = kit.mesh(kit.fromMeshData(sills), lib.get("mat-tile-granite"));
+      m.castShadow = false;
+      root.add(m);
     }
   }
   const roomGeo = new Map((derived.rooms ?? []).map((r) => [r.room_id, r]));
@@ -380,11 +444,13 @@ export function buildScene(doc: DocState, lib: MaterialLibrary, opts: BuildOptio
     const poly = ensureCCW(roomGeo.get(e.id)?.polygon ?? []);
     if (!level || !levelShown(level) || poly.length < 3) continue;
     const md = new MeshData();
+    const topUv = roomUv(poly);
     for (const piece of subtractWells(poly, wells.get(level.id))) {
       pushPrism(md, piece, {
         bottom: () => level.elevation_mm,
         top: () => level.elevation_mm + FLOOR_FINISH_MM,
         skipBottom: true,
+        topUv,
       });
     }
     if (md.triangleCount === 0) continue;
@@ -404,9 +470,46 @@ export function buildScene(doc: DocState, lib: MaterialLibrary, opts: BuildOptio
       const skirt = new MeshData();
       pushSkirting(skirt, poly, doorSpansOn(level.id), level.elevation_mm + FLOOR_FINISH_MM);
       if (skirt.triangleCount > 0) {
-        const m = kit.mesh(kit.fromMeshData(skirt), floorMat);
+        // The room's base finish when it names one, else the floor's.
+        const baseId = e.finishes?.base_material_id;
+        const m = kit.mesh(kit.fromMeshData(skirt), baseId ? lib.get(baseId, "mat-tile-ceramic") : floorMat);
         m.castShadow = false;
         root.add(m);
+      }
+      // The clear height of this room: its own ceiling, else the level's.
+      const levelCeiling = ceilingHeightMm(level, sortedLevels);
+      const own = e.ceiling_height_mm;
+      const clear = own != null && own > 500 ? Math.min(own, levelCeiling) : levelCeiling;
+      const cut = levelCut(level);
+      const wallTop = cut === null ? clear : Math.min(cut, clear);
+      // A wall finish of the room's own goes on as a skin over the wall
+      // faces; without one the walls show their own material, as before.
+      const wallId = e.finishes?.wall_material_id;
+      if (wallId && wallTop > FLOOR_FINISH_MM + 1) {
+        const lining = new MeshData();
+        pushLining(lining, poly, openingSpansOn(level.id), level.elevation_mm, wallTop);
+        if (lining.triangleCount > 0) {
+          const m = kit.mesh(kit.fromMeshData(lining), lib.get(wallId, "mat-chb-painted"));
+          m.castShadow = false;
+          root.add(m);
+        }
+      }
+      // The ceiling and its cornice. A cut level has none: the cutaway looks in from above.
+      if (cut === null && clear > 500) {
+        const under = level.elevation_mm + clear - CEILING_THICK_MM;
+        const board = new MeshData();
+        // Dropped below the structure, it is a board seen from both sides.
+        // A stairwell or void in the floor above is a hole in this ceiling.
+        const above = sortedLevels[sortedLevels.indexOf(level) + 1];
+        pushCeiling(board, subtractWells(poly, above ? wells.get(above.id) : undefined), under, clear >= levelCeiling - 1);
+        pushCornice(board, poly, under);
+        if (board.triangleCount > 0) {
+          const ceilId = e.finishes?.ceiling_material_id;
+          const m = kit.mesh(kit.fromMeshData(board), ceilId ? lib.get(ceilId, "mat-paint-warm-white") : lib.plain(CEILING_COLOR, 0.95));
+          m.castShadow = false;
+          m.userData.soft = true;
+          root.add(m);
+        }
       }
     }
   }
@@ -436,7 +539,7 @@ export function buildScene(doc: DocState, lib: MaterialLibrary, opts: BuildOptio
         if (finishMm > 0) pushPrism(skin, piece, { bottom: () => top - finishMm, top: () => top, skipBottom: true });
       }
       if (body.triangleCount === 0) continue;
-      const parts: THREE.Mesh[] = [kit.mesh(kit.fromMeshData(body), deck ? finish : lib.get("mat-concrete-fairface", undefined, false))];
+      const parts: THREE.Mesh[] = [kit.mesh(kit.fromMeshData(body), deck ? finish : lib.get("mat-concrete-fairface"))];
       if (skin.triangleCount > 0) parts.push(kit.mesh(kit.fromMeshData(skin), finish));
       for (const m of parts) {
         m.userData.elementId = s.id;
@@ -625,6 +728,7 @@ export function buildScene(doc: DocState, lib: MaterialLibrary, opts: BuildOptio
   // planting), after the placed objects.
   buildBuiltIns(host);
   buildSiteKit(host);
+  buildSite(host);
 
   // Rooms get the light their lamps bounce, or a soft ghost light when they
   // have no fixture (light/lamps.ts).
@@ -698,7 +802,14 @@ export function buildScene(doc: DocState, lib: MaterialLibrary, opts: BuildOptio
   const bounds = acc.b ?? { ...EMPTY_BOUNDS, minZ: groundMm, maxZ: groundMm + 3000 };
   bounds.minZ = Math.min(bounds.minZ, groundMm);
   const contact = lowest ? boundsOf(footprintsOf(lowest.id).flat()) : null;
-  return { root, roofGroup, bounds, empty, groundY: groundMm / 1000, contact, kit, byElement, pipes, lamps, lightRooms };
+  // A lot draws its own edge, so the slab stops just past it; a house alone gets a lawn around it.
+  const box = empty ? null : new THREE.Box3().setFromObject(root);
+  const pad = lotOf(doc.project.elements) ? EXTENT_PAD_MM.lot : EXTENT_PAD_MM.open;
+  const extent =
+    box && !box.isEmpty()
+      ? { minX: box.min.x * 1000 - pad, maxX: box.max.x * 1000 + pad, minY: -box.max.z * 1000 - pad, maxY: -box.min.z * 1000 + pad }
+      : null;
+  return { root, roofGroup, bounds, empty, groundY: groundMm / 1000, contact, extent, kit, byElement, pipes, lamps, lightRooms };
 }
 
 /**

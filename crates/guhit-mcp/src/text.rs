@@ -439,13 +439,14 @@ Walls: mat-chb-painted (default), mat-chb-bare, mat-concrete-fairface,
 mat-paint-warm-white, mat-paint-sage, mat-wood-cladding.
 Floors: mat-tile-ceramic (default), mat-tile-granite, mat-floor-laminate,
 mat-floor-concrete.
-Roofs: mat-roof-longspan (default), mat-roof-gi, mat-roof-clay-tile,
-mat-roof-concrete-deck.
+Roofs: mat-roof-plain (default), mat-roof-longspan, mat-roof-gi,
+mat-roof-clay-tile, mat-roof-concrete-deck.
 Other: mat-glass-clear, mat-wood-door, mat-aluminum-frame, mat-steel.
 
 ## Roof
-- Default: gable, 25 degrees pitch, 600 mm overhang, long-span pre-painted
-  metal. Long-span metal roofing is the normal residential roof here.
+- Default: gable, 25 degrees pitch, 600 mm overhang, plain roof (a smooth
+  neutral covering). Long-span pre-painted metal (mat-roof-longspan) is the
+  normal residential roof here: use it when the brief asks for a metal roof.
 
 ## Sensible room sizes
 - Bedroom 3000 x 3000 and up, master bedroom from 3600 x 3600.

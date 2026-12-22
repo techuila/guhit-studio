@@ -39,6 +39,7 @@ import type { Kit, RoundOptions } from "./kit";
 import type { MaterialLibrary } from "./materials";
 import { builtInParams } from "./builtins";
 import { modelPack } from "./pack";
+import { JACARANDA, MANGO, plantBanana, plantHedge, plantPalm, plantShrub, plantTree } from "./plants";
 
 interface Ctx {
   kit: Kit;
@@ -211,19 +212,11 @@ export function lampAnchor(key: string, _w: number, d: number, h: number): { anc
   }
 }
 
-/** Trunk and a crown of four leaf balls: the low-poly tree. */
-function treeForm(c: Ctx, leafColor: string, leafColor2: string): void {
-  const r = Math.min(c.w, c.d) / 2;
-  const trunkH = c.h * 0.45;
-  c.kit.cylinder(c.g, c.lib.plain("#6d5238", 0.95), Math.max(0.1, r * 0.09), trunkH, 0, 0, 0);
-  const leaf = c.lib.plain(leafColor, 0.95);
-  const leaf2 = c.lib.plain(leafColor2, 0.95);
-  const crown = c.h - trunkH;
-  c.kit.ball(c.g, leaf, r, crown * 0.52, r, 0, trunkH + crown * 0.42, 0);
-  c.kit.ball(c.g, leaf2, r * 0.7, crown * 0.4, r * 0.7, r * 0.42, trunkH + crown * 0.25, r * 0.2);
-  c.kit.ball(c.g, leaf2, r * 0.66, crown * 0.38, r * 0.66, -r * 0.4, trunkH + crown * 0.3, -r * 0.3);
-  c.kit.ball(c.g, leaf, r * 0.6, crown * 0.34, r * 0.6, 0.1 * r, trunkH + crown * 0.72, -0.1 * r);
-}
+/**
+ * Seed of a garden plant (scene/plants.ts): the asset id and key, so a
+ * rebuild draws the same plant and two trees side by side differ.
+ */
+const plantSeed = (c: Ctx) => `${c.asset.id}|${c.asset.catalog_key}`;
 
 function legs(c: Ctx, color: string, size: number, height: number, inset: number, w = c.w, d = c.d) {
   for (const sx of [-1, 1]) {
@@ -836,8 +829,8 @@ const V2_BUILDERS: Record<string, Builder> = {
       }
     }
   },
-  // A jacaranda in flower: violet crown.
-  "tree-flowering": (c) => treeForm(c, "#8b6fb5", "#7a5fa6"),
+  // A jacaranda in flower: violet crown (the placeholder until the pack model loads).
+  "tree-flowering": (c) => plantTree(c, plantSeed(c), JACARANDA),
   "gate-iron": (c) => {
     for (const s of [-1, 1]) gateLeaf(c, s * (c.w / 4), c.w / 2 - 0.01, c.h, IRON, 0.11);
     // Finials along the top.
@@ -852,18 +845,8 @@ const V2_BUILDERS: Record<string, Builder> = {
     for (const s of [-1, 1]) rod(c, wheel, 0.04, 0.03, "z", s * (c.w / 2 - 0.25), 0.04, 0, 12);
     box(c, "#5b6066", c.w, 0.01, Math.min(c.d, 0.06), 0, 0, 0, 0.5, 0.7);
   },
-  hedge: (c) => {
-    const leaf = c.lib.plain("#4b7a3d", 1);
-    const leaf2 = c.lib.plain("#3f6b34", 1);
-    const r = Math.min(c.d * 0.32, c.h * 0.3);
-    box(c, "#46733a", c.w - r, c.h - r * 0.8, c.d - r * 0.9, 0, 0, 0, 1);
-    const n = Math.min(12, Math.max(2, Math.round(c.w / (2.4 * r))));
-    for (let i = 0; i < n; i++) {
-      const x = -c.w / 2 + r + ((c.w - 2 * r) / Math.max(n - 1, 1)) * i;
-      c.kit.ball(c.g, i % 2 ? leaf : leaf2, r, r * 0.8, r, x, c.h - r * 0.8, 0);
-      for (const s of [-1, 1]) c.kit.ball(c.g, i % 2 ? leaf2 : leaf, r, r, r * 0.6, x, c.h * 0.45, s * (c.d / 2 - r * 0.6));
-    }
-  },
+  // A clipped box hedge on bare stems (scene/plants.ts).
+  hedge: (c) => plantHedge(c, plantSeed(c)),
   "lamp-post": (c) => {
     const dark = paint(c, "#2a2d31", 0.45, 0.5);
     round(c, dark, Math.min(c.w, c.d) * 0.45, 0.04, 0, 0, 0, { segments: 16 });
@@ -1035,7 +1018,11 @@ const BUILDERS: Record<string, Builder> = {
     c.kit.ball(c.g, leaf2, r * 0.55, top * 0.25, r * 0.55, -r * 0.35, potH + top * 0.4, -r * 0.2);
   },
 
-  tree: (c) => treeForm(c, LEAF, LEAF_2),
+  // Garden plants, drawn in code at any size (scene/plants.ts).
+  tree: (c) => plantTree(c, plantSeed(c), MANGO),
+  "tree-coconut": (c) => plantPalm(c, plantSeed(c)),
+  "tree-banana": (c) => plantBanana(c, plantSeed(c)),
+  "shrub-bougainvillea": (c) => plantShrub(c, plantSeed(c)),
 
   "car-sedan": (c) => {
     const paint = "#9aa7b3";

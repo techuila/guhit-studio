@@ -8,7 +8,7 @@ import { BuildCache } from "./buildCache";
 import { buildScene, CUTAWAY_MM } from "./buildScene";
 import { buildExportGroup } from "./exportScene";
 import { MaterialLibrary } from "./materials";
-import { buildPipeParts, cutRun, PIPE_PICK_LAYER, pipeTopMm, pipeWorldPoints } from "./pipes";
+import { buildPipeParts, cutRun, GeoBuf, PIPE_PICK_LAYER, pipeJoints, pipeTopMm, pipeWorldPoints } from "./pipes";
 
 const base = fixture as unknown as DocState;
 const LEVEL = base.project.levels[0].id;
@@ -93,42 +93,254 @@ describe("pipe colors", () => {
   });
 });
 
+/** Triangles whose winding faces away from their vertex normals: inside out. */
+function insideOut(b: GeoBuf): number {
+  let bad = 0;
+  const p = b.positions;
+  const n = b.normals;
+  for (let t = 0; t < b.indices.length; t += 3) {
+    const [i, j, k] = [b.indices[t] * 3, b.indices[t + 1] * 3, b.indices[t + 2] * 3];
+    const e1 = [p[j] - p[i], p[j + 1] - p[i + 1], p[j + 2] - p[i + 2]];
+    const e2 = [p[k] - p[i], p[k + 1] - p[i + 1], p[k + 2] - p[i + 2]];
+    const f = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    if (Math.hypot(f[0], f[1], f[2]) < 1e-14) continue;
+    const s = [0, 1, 2].map((a) => n[i + a] + n[j + a] + n[k + a]);
+    if (f[0] * s[0] + f[1] * s[1] + f[2] * s[2] <= 0) bad++;
+  }
+  return bad;
+}
+
+/** World vertices of a buffer, as [x, y, z]. */
+function verts(b: GeoBuf): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  for (let i = 0; i < b.positions.length; i += 3) out.push([b.positions[i], b.positions[i + 1], b.positions[i + 2]]);
+  return out;
+}
+
+/** Centers of the clamps, in order: each clamp is a tube and two rings, 6 x 12 vertices. */
+function clampCenters(b: GeoBuf, per = 72): [number, number, number][] {
+  const v = verts(b);
+  const out: [number, number, number][] = [];
+  for (let i = 0; i < v.length; i += per) {
+    const c = [0, 0, 0];
+    for (let k = i; k < i + per; k++) for (let a = 0; a < 3; a++) c[a] += v[k][a] / per;
+    out.push(c as [number, number, number]);
+  }
+  return out;
+}
+
 describe("buildPipeParts", () => {
   const none = () => undefined;
+  const straight = { ...cold, points: cold.points.slice(0, 2) };
 
-  it("draws a straight run as one capped tube", () => {
-    const straight = { ...cold, points: cold.points.slice(0, 2) };
+  it("draws a straight run as a tube with a cap on each free end, flush with the end points", () => {
     const { body, sleeves } = buildPipeParts(straight, 0, [], [], () => 0, none);
-    // 12 sides: 24 triangles of tube, 12 per end cap.
-    expect(tris(body)).toBe(24 + 12 + 12);
+    // 12 sides: 24 triangles of tube; a cap is a ring onto the pipe, a
+    // collar, a chamfer and a top: 24 + 24 + 24 + 12.
+    expect(body.count("cap")).toBe(2);
+    expect(tris(body)).toBe(24 + 2 * 84);
     expect(tris(sleeves)).toBe(0);
-  });
-
-  it("puts a round joint at a bend", () => {
-    const straight = buildPipeParts({ ...cold, points: cold.points.slice(0, 2) }, 0, [], [], () => 0, none);
-    const bent = buildPipeParts(cold, 0, [], [], () => 0, none);
-    expect(tris(bent.body) - tris(straight.body)).toBe(24 + 120);
+    const xs = body.positions.filter((_, i) => i % 3 === 0);
+    expect(Math.min(...xs)).toBeCloseTo(0.5, 9);
+    expect(Math.max(...xs)).toBeCloseTo(4.5, 9);
   });
 
   it("sits at the level elevation plus the height above the floor", () => {
-    const straight = { ...cold, points: cold.points.slice(0, 2) };
     const { body } = buildPipeParts(straight, 3000, [], [], () => 0, none);
     const ys = body.positions.filter((_, i) => i % 3 === 1);
-    expect(Math.min(...ys)).toBeCloseTo(3.3 - 0.01, 6);
-    expect(Math.max(...ys)).toBeCloseTo(3.3 + 0.01, 6);
+    // The caps are the widest part: a socket of 1.22 x the pipe radius plus 0.8 mm.
+    const rc = 0.01 * 1.22 + 0.0008;
+    expect(Math.min(...ys)).toBeCloseTo(3.3 - rc, 6);
+    expect(Math.max(...ys)).toBeCloseTo(3.3 + rc, 6);
   });
 
-  it("adds a fitting at a tee and a sleeve at a penetration", () => {
+  it("sweeps a bend as an elbow with a socket hub at each end, and no ball", () => {
+    const flat = buildPipeParts(straight, 0, [], [], () => 0, none);
+    const bent = buildPipeParts(cold, 0, [], [], () => 0, none);
+    expect(bent.body.count("elbow")).toBe(1);
+    expect(bent.body.count("hub")).toBe(2);
+    expect(bent.body.count("sphere")).toBe(0);
+    // One more tube; the elbow is 4 swept steps (96) and two hubs (2 x 48).
+    const elbow = tris(bent.body) - tris(flat.body) - 24;
+    expect(elbow).toBe(96 + 96);
+    expect(elbow).toBeLessThan(200);
+    // Swept, not mitred or balled: the outside of the corner is rounded off.
+    // Along the outer bisector nothing reaches past the corner by half a
+    // radius; a ball would by 1.12 radii.
+    const corner = [4.5, 0.3, -3.0];
+    const o = [Math.SQRT1_2, -Math.SQRT1_2, 0];
+    const reach = Math.max(...verts(bent.body).map((v) => (v[0] - corner[0]) * o[0] + (v[1] - corner[1]) * o[1] + (v[2] - corner[2]) * o[2]));
+    expect(reach).toBeGreaterThan(0);
+    expect(reach).toBeLessThan(0.005);
+  });
+
+  it("meets each hub ring on ring with the elbow body, so no slit shows", () => {
+    const bent = buildPipeParts(cold, 0, [], [], () => 0, none);
+    const rh = 0.01 * 1.22 + 0.0008;
+    // A 90 degree bend of a 20 mm pipe at 1 x the diameter reaches 20 mm along each leg.
+    const rings = [
+      verts(bent.body).filter((v) => Math.abs(v[0] - 4.48) < 1e-9 && Math.abs(Math.hypot(v[1] - 0.3, v[2] + 3) - rh) < 1e-9),
+      verts(bent.body).filter((v) => Math.abs(v[1] - 0.32) < 1e-9 && Math.abs(Math.hypot(v[0] - 4.5, v[2] + 3) - rh) < 1e-9),
+    ];
+    for (const ring of rings) {
+      // The body's end ring and the hub's ring: 12 points each, the same 12.
+      expect(ring).toHaveLength(24);
+      const distinct = ring.filter((v, i) => ring.findIndex((u) => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]) < 1e-9) === i);
+      expect(distinct).toHaveLength(12);
+    }
+  });
+
+  it("bends coiled pipe smoothly, with no hubs", () => {
+    const copper: Pipe = { ...cold, id: "line", system: "refrigerant", material: "copper", diameter_mm: 9.52 };
+    const bent = buildPipeParts(copper, 0, [], [], () => 0, none);
+    expect(bent.body.count("elbow")).toBe(1);
+    expect(bent.body.count("hub")).toBe(0);
+    expect(bent.body.count("coupling")).toBe(0);
+    expect(insideOut(bent.body)).toBe(0);
+  });
+
+  it("joins a tee with a socket hub on each of its three ports", () => {
     const plain = buildPipeParts(cold, 0, [], [], () => 0, none);
     const withTee = buildPipeParts(cold, 0, [network.fittings[1]], [], () => 0, (id) => (id === branch.id ? branch : undefined));
-    // Collar (tube and two rings) plus the stub toward the branch and its ring.
-    expect(tris(withTee.body) - tris(plain.body)).toBe(24 * 3 + 24 + 24);
+    expect(withTee.body.count("tee")).toBe(1);
+    expect(withTee.body.count("hub") - plain.body.count("hub")).toBe(3);
+    expect(withTee.body.count("sphere")).toBe(0);
+    // A body through the run and an arm to the branch (24 each), three hubs
+    // with their shoulders (3 x 72).
+    expect(tris(withTee.body) - tris(plain.body)).toBe(24 + 24 + 3 * 72);
+  });
+
+  it("makes two branches at one point a cross", () => {
+    const south: Pipe = { ...branch, id: "pipe-south", points: [{ x: 2000, y: 3000, z: 300 }, { x: 2000, y: 2000, z: 300 }] };
+    const tees = [network.fittings[1], { ...network.fittings[1], branch_pipe_id: south.id }];
+    const parts = buildPipeParts(cold, 0, tees, [], () => 0, (id) => (id === branch.id ? branch : id === south.id ? south : undefined));
+    expect(parts.body.count("cross")).toBe(1);
+    expect(parts.body.count("tee")).toBe(0);
+    // Two hubs at the bend, four on the cross.
+    expect(parts.body.count("hub")).toBe(2 + 4);
+  });
+
+  it("puts a sleeve at a penetration", () => {
     const sleeved = buildPipeParts(drain, 0, [], network.penetrations, () => 210, none);
     // 16 sides for a 100 mm pipe: a tube and two end rings.
     expect(tris(sleeved.sleeves)).toBe(32 + 32 + 32);
     const ys = sleeved.sleeves.positions.filter((_, i) => i % 3 === 1);
     // The sleeve is 210 mm long, centered on the crossing.
     expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(0.21, 4);
+  });
+
+  it("clamps a straight about every 1.2 m and couples it at the stock length", () => {
+    const vent: Pipe = { ...cold, id: "vent", system: "vent", material: "upvc", diameter_mm: 50, points: [{ x: 0, y: 0, z: 2400 }, { x: 7000, y: 0, z: 2400 }] };
+    const { body, clamps } = buildPipeParts(vent, 0, [], [], () => 0, none);
+    // uPVC comes in 3 m lengths: couplings at 3 m and 6 m.
+    expect(body.count("coupling")).toBe(2);
+    expect(clamps.count("clamp")).toBe(5);
+    expect(tris(clamps)).toBe(5 * 72);
+    const xs = clampCenters(clamps).map((c) => c[0]);
+    for (let i = 1; i < xs.length; i++) {
+      expect(xs[i] - xs[i - 1]).toBeGreaterThan(0.9);
+      expect(xs[i] - xs[i - 1]).toBeLessThanOrEqual(1.2 + 1e-6);
+    }
+    expect(xs[0]).toBeLessThanOrEqual(1.2);
+    expect(7 - xs[xs.length - 1]).toBeLessThanOrEqual(1.2);
+    // The 4 m cold run: PPR comes in 4 m lengths, so no coupling; 3 clamps.
+    const c = buildPipeParts(straight, 0, [], [], () => 0, none);
+    expect(c.body.count("coupling")).toBe(0);
+    expect(clampCenters(c.clamps).map((p) => Math.round(p[0] * 100) / 100)).toEqual([1.5, 2.5, 3.5]);
+    // Coiled copper has no couplings.
+    const line: Pipe = { ...vent, system: "refrigerant", material: "copper", diameter_mm: 9.52 };
+    expect(buildPipeParts(line, 0, [], [], () => 0, none).body.count("coupling")).toBe(0);
+  });
+
+  it("puts no clamps on a run buried under the floor", () => {
+    // The drain's long leg runs 300 to 400 mm under the slab; its riser is under 1.2 m.
+    expect(tris(buildPipeParts(drain, 0, [], [], () => 0, none).clamps)).toBe(0);
+  });
+
+  it("never turns a face inside out", () => {
+    const south: Pipe = { ...branch, id: "pipe-south", points: [{ x: 2000, y: 3000, z: 300 }, { x: 2000, y: 2000, z: 300 }] };
+    const builds = [
+      buildPipeParts(cold, 0, [network.fittings[1], { ...network.fittings[1], branch_pipe_id: south.id }], [], () => 0, (id) => (id === branch.id ? branch : south)),
+      buildPipeParts(drain, 0, [], network.penetrations, () => 210, none),
+      buildPipeParts({ ...cold, points: [...cold.points, { x: 3000, y: 4500, z: 1100 }] }, 0, [], [], () => 0, none),
+      buildPipeParts({ ...cold, system: "refrigerant", material: "copper", diameter_mm: 9.52 }, 0, [], [], () => 0, none),
+    ];
+    for (const b of builds) {
+      expect(insideOut(b.body)).toBe(0);
+      expect(insideOut(b.sleeves)).toBe(0);
+      expect(insideOut(b.clamps)).toBe(0);
+    }
+  });
+});
+
+describe("pipe joints", () => {
+  const none = () => undefined;
+  const floor0 = () => 0;
+  const a: Pipe = { ...cold, id: "a", points: [{ x: 0, y: 0, z: 300 }, { x: 2000, y: 0, z: 300 }] };
+  const b: Pipe = { ...cold, id: "b", points: [{ x: 2000, y: 0, z: 300 }, { x: 2000, y: 2000, z: 300 }] };
+
+  it("finds what meets each end and the branches at each tee", () => {
+    const fittings = (id: string) => network.fittings.filter((f) => f.pipe_id === id);
+    const joints = pipeJoints([cold, branch, drain], floor0, fittings);
+    // The branch rests on the cold run's body at the tee; its other end is free.
+    expect(joints.get(branch.id)!.start).toMatchObject({ dir: null });
+    expect(joints.get(branch.id)!.end).toBeNull();
+    expect(joints.get(cold.id)!.start).toBeNull();
+    expect(joints.get(cold.id)!.end).toBeNull();
+    // Drainage never joins cold water.
+    expect(joints.get(drain.id)!.start).toBeNull();
+    // By fitting: the elbow has no ports, the tee has the branch, leaving north.
+    expect(joints.get(cold.id)!.ports).toEqual([null, [{ dir: { x: 0, y: 1, z: 0 }, diameterMm: 20 }]]);
+    // Two ends meeting: each sees the other leaving the shared point.
+    const ab = pipeJoints([a, b], floor0, () => []);
+    expect(ab.get("a")!.end).toMatchObject({ dir: { x: 0, y: 1, z: 0 }, segmentMm: 2000, system: "cold_water" });
+    expect(ab.get("b")!.start).toMatchObject({ dir: { x: -1, y: 0, z: 0 }, segmentMm: 2000 });
+  });
+
+  it("draws one elbow over two runs meeting at an angle, halves meeting with no crack", () => {
+    const ab = pipeJoints([a, b], floor0, () => []);
+    const pa = buildPipeParts(a, 0, [], [], () => 0, none, null, ab.get("a")!);
+    const pb = buildPipeParts(b, 0, [], [], () => 0, none, null, ab.get("b")!);
+    for (const p of [pa, pb]) {
+      expect(p.body.count("elbow-half")).toBe(1);
+      expect(p.body.count("hub")).toBe(1);
+      // Only the far end is free.
+      expect(p.body.count("cap")).toBe(1);
+      expect(p.body.count("sphere")).toBe(0);
+      expect(insideOut(p.body)).toBe(0);
+    }
+    // The halves end on the plane square to the middle of the turn, on the same points.
+    const corner = [2, 0.3, 0];
+    const mid = [Math.SQRT1_2, 0, -Math.SQRT1_2];
+    const onMid = (v: [number, number, number]) => Math.abs((v[0] - corner[0]) * mid[0] + (v[1] - corner[1]) * mid[1] + (v[2] - corner[2]) * mid[2]) < 1e-9;
+    const ringA = verts(pa.body).filter(onMid);
+    const ringB = verts(pb.body).filter(onMid);
+    expect(ringA).toHaveLength(12);
+    expect(ringB).toHaveLength(12);
+    for (const v of ringA) expect(Math.min(...ringB.map((u) => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2])))).toBeLessThan(1e-9);
+  });
+
+  it("draws half a coupling on each of two runs meeting straight on", () => {
+    const c: Pipe = { ...cold, id: "c", points: [{ x: 2000, y: 0, z: 300 }, { x: 5000, y: 0, z: 300 }] };
+    const ac = pipeJoints([a, c], floor0, () => []);
+    const pa = buildPipeParts(a, 0, [], [], () => 0, none, null, ac.get("a")!);
+    const pc = buildPipeParts(c, 0, [], [], () => 0, none, null, ac.get("c")!);
+    for (const p of [pa, pc]) {
+      expect(p.body.count("coupling")).toBe(1);
+      expect(p.body.count("elbow-half")).toBe(0);
+      expect(p.body.count("cap")).toBe(1);
+    }
+    // The two halves meet on the same 12 points.
+    const rh = 0.01 * 1.22 + 0.0008;
+    const at = (b: GeoBuf) => verts(b).filter((v) => Math.abs(v[0] - 2) < 1e-9 && Math.abs(Math.hypot(v[1] - 0.3, v[2]) - rh) < 1e-9);
+    const [ra, rc] = [at(pa.body), at(pc.body)];
+    expect(ra).toHaveLength(12);
+    for (const v of ra) expect(Math.min(...rc.map((u) => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2])))).toBeLessThan(1e-9);
+  });
+
+  it("caps an end whose partner is not drawn", () => {
+    const alone = pipeJoints([a], floor0, () => []);
+    expect(buildPipeParts(a, 0, [], [], () => 0, none, null, alone.get("a")!).body.count("cap")).toBe(2);
   });
 });
 
@@ -182,6 +394,53 @@ describe("pipes in buildScene", () => {
       expect(mat.userData.shellCat).toBe("pipe");
     } finally {
       built.kit.dispose();
+      lib.dispose();
+    }
+  });
+
+  it("draws clamps with the sleeves, and tags materials for the render", () => {
+    const lib = new MaterialLibrary();
+    const built = buildScene(withPipes(), lib, { cutaway: false, activeLevelId: null });
+    try {
+      // The cold run has no penetration: its sleeve mesh is its clamps.
+      const meshes = built.pipes.meshesOf(cold.id);
+      const clampMesh = meshes.find((m) => m.userData.part === "sleeve")!;
+      expect(clampMesh).toBeTruthy();
+      expect((clampMesh.material as THREE.Material).userData.pipeSleeve).toBe(true);
+      const body = meshes.find((m) => m.userData.part === "body")!;
+      expect((body.material as THREE.Material).userData.pipeSystem).toBe("cold_water");
+      // Still one batch per system plus one for sleeves and clamps.
+      expect(built.pipes.batches).toHaveLength(3);
+      for (const b of built.pipes.batches.filter((x) => !(x.mesh.material as THREE.Material).userData.pipeSleeve)) {
+        expect((b.mesh.material as THREE.Material).userData.pipeSystem).toBeTruthy();
+      }
+    } finally {
+      built.kit.dispose();
+      lib.dispose();
+    }
+  });
+
+  it("rebuilds a run when the run it meets end to end moves", () => {
+    const lib = new MaterialLibrary();
+    const cache = new BuildCache();
+    const a: Pipe = { ...cold, id: "ja", points: [{ x: 0, y: 0, z: 300 }, { x: 2000, y: 0, z: 300 }] };
+    const b: Pipe = { ...cold, id: "jb", points: [{ x: 2000, y: 0, z: 300 }, { x: 2000, y: 2000, z: 300 }] };
+    const doc = (bb: Pipe) => {
+      const d = structuredClone(base);
+      d.project.elements.push(...([a, bb].map((p) => ({ kind: "pipe", ...p })) as Element[]));
+      return d;
+    };
+    const first = buildScene(doc(b), lib, { cutaway: false, activeLevelId: null, cache });
+    const soloA = first.pipes.solos.get("ja");
+    for (const o of [...first.root.children]) o.removeFromParent();
+    // Swung the other way: a's half of the elbow turns too.
+    const second = buildScene(doc({ ...b, points: [b.points[0], { x: 2000, y: -2000, z: 300 }] }), lib, { cutaway: false, activeLevelId: null, cache });
+    try {
+      expect(second.pipes.solos.get("ja")).not.toBe(soloA);
+    } finally {
+      first.kit.dispose();
+      second.kit.dispose();
+      cache.dispose();
       lib.dispose();
     }
   });
@@ -267,8 +526,10 @@ describe("pipes in the cutaway", () => {
     const riser: Pipe = { ...cold, id: "riser", points: [{ x: 0, y: 0, z: 300 }, { x: 0, y: 0, z: 2600 }] };
     const whole = buildPipeParts(riser, 0, [], [], () => 0, none);
     const cut = buildPipeParts(riser, 0, [], [], () => 0, none, 1200);
-    // Same parts: one tube and two caps, the top cap now at the cut.
-    expect(tris(cut.body)).toBe(tris(whole.body));
+    // Same tube and bottom cap; the top cap is now a flat section at the cut.
+    expect(whole.body.count("cap")).toBe(2);
+    expect(cut.body.count("cap")).toBe(1);
+    expect(tris(cut.body)).toBe(tris(whole.body) - 84 + 12);
     expect(Math.max(...ys(cut.body))).toBeCloseTo(1.2, 6);
     expect(Math.max(...ys(whole.body))).toBeCloseTo(2.6, 6);
     // Counted from the level floor.

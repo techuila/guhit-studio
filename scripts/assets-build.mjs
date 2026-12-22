@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Asset pack pipeline: downloads CC0 sources (Poly Haven, ambientCG, Kenney
-// Furniture Kit) into a raw cache (assets/raw/ by default, git-ignored),
+// Furniture Kit) and builds original Blender models into a raw cache
+// (assets/raw/ by default, git-ignored),
 // processes them into public/assets/pack/ (ships in the app), and writes
 // manifest.json.
 //
@@ -17,6 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -39,11 +41,14 @@ const ONLY = argValue("--only");
 
 /** Whole pack budget: 40 MB, counted as 1024 x 1024 bytes. */
 const PACK_LIMIT_BYTES = 40 * 1024 * 1024;
-/** Hard ceiling for one catalog v2 model; most land near 400 KB. */
+/** Hard ceiling for one authored or catalog v2 model; most land near 400 KB. */
 const MODEL_LIMIT_BYTES = 1.2 * 1024 * 1024;
-/** The only license and source hosts the pack takes. */
+/** Downloaded assets must use this license and one of these source hosts. */
 const LICENSE = "CC0 1.0";
 const SOURCE_HOSTS = ["polyhaven.com", "ambientcg.com", "kenney.nl"];
+/** Original assets follow the repository terms in LICENSE and NOTICE. */
+const AUTHORED_LICENSE = "AGPL-3.0-only";
+const BLENDER = process.env.GUHIT_BLENDER ?? "/Applications/Blender.app/Contents/MacOS/Blender";
 
 // ---------------------------------------------------------------------------
 // Small utilities
@@ -315,20 +320,29 @@ const KENNEY_SINGLE = {
   "bed-double": "bedDouble.glb",
   "bed-queen": "bedDouble.glb", // scaled up to queen footprint
   wardrobe: "bookcaseClosedWide.glb",
-  "sofa-3": "loungeSofaLong.glb",
   "sofa-2": "loungeSofa.glb",
   "tv-console": "cabinetTelevision.glb",
   desk: "desk.glb",
-  wc: "toilet.glb",
-  lavatory: "bathroomSink.glb",
   shower: "shower.glb",
   bathtub: "bathtub.glb",
   "kitchen-counter": "kitchenCabinet.glb",
   "kitchen-sink": "kitchenSink.glb",
-  range: "kitchenStove.glb",
-  refrigerator: "kitchenFridge.glb",
-  "washing-machine": "washer.glb",
 };
+
+// Only these keys may claim the repository license instead of downloaded CC0.
+const AUTHORED_MODELS = {
+  "sofa-3": "assets/authored/sofa-3.py",
+  wc: "assets/authored/wc.py",
+  refrigerator: "assets/authored/refrigerator.py",
+  "washing-machine": "assets/authored/washing-machine.py",
+  range: "assets/authored/range.py",
+  lavatory: "assets/authored/lavatory.py",
+};
+
+/** Pilots retain their detailed mesh target; hard panels need no artificial density. */
+export function authoredTriangleRange(key) {
+  return key === "sofa-3" || key === "wc" ? [15000, 40000] : [1, 35000];
+}
 
 // Kenney palette recolor. The kit's "carpet" material (a saturated salmon,
 // raw baseColorFactor ~[0.943, 0.367, 0.343], #f15e57 read as sRGB hex) is
@@ -350,7 +364,6 @@ const KENNEY_RECOLOR_TARGETS = {
 };
 const KENNEY_RECOLOR_BY_KEY = {
   "sofa-2": "upholstery",
-  "sofa-3": "upholstery",
   "bed-single": "bedding",
   "bed-double": "bedding",
   "bed-queen": "bedding",
@@ -593,7 +606,12 @@ const MATERIALS = [
     // long-span panel's ~250mm rib pitch. Rescaled so one rib is 250mm: 30 x
     // 250mm = 7500mm on that axis; the other axis (1024x512px image, 2:1)
     // scales with the image aspect: 7500 x 2 = 15000mm.
-    size_mm: [15000, 7500],
+    // The source has its ribs across the image. Roof UVs put U along the
+    // eave and V down the slope (geom/roofMesh.ts, slopeUv), and ribs run
+    // down the slope, so the maps take a quarter turn and the sizes swap.
+    px: [1024, 512],
+    rotate: 90,
+    size_mm: [7500, 15000],
   },
   {
     preset: "mat-roof-gi",
@@ -772,7 +790,25 @@ async function buildMaterials(only = null) {
         // Already 1024x1024 from ambientCG (or cropped above); resize() is a
         // defensive no-op for the uncropped path, the real work there is the
         // quality-82 recompress. For a crop, this is the upscale to 1024.
-        await pipeline.resize(1024, 1024, { fit: "fill" }).jpeg({ quality: 82 }).toFile(outFile);
+        // `px` is for a source that is not square (see the config entry).
+        const [pw, ph] = m.px ?? [1024, 1024];
+        pipeline = pipeline.resize(pw, ph, { fit: "fill" });
+        if (m.rotate === 90) {
+          // A quarter turn clockwise, so the pattern runs along the other
+          // UV axis. A tangent-space normal turns with its image: what
+          // pointed along +U now points along -V and +V along +U, so the
+          // new red is the old green and the new green the old red, negated.
+          const { data, info } = await S(await pipeline.png().toBuffer()).rotate(90).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+          if (mm.out === "normal") {
+            for (let i = 0; i < data.length; i += info.channels) {
+              const r = data[i];
+              data[i] = data[i + 1];
+              data[i + 1] = 255 - r;
+            }
+          }
+          pipeline = S(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+        }
+        await pipeline.jpeg({ quality: 82 }).toFile(outFile);
       }
       maps.push(mm.out);
     }
@@ -949,7 +985,9 @@ async function optimizeToPack(tmpGlbPath, outPath, catalogKey) {
   const v2 = POLYHAVEN_V2[catalogKey] || POLYHAVEN_SETS[catalogKey];
   const v2Flags = v2 ? ["--texture-compress", "webp", ...(POLYHAVEN_SETS[catalogKey] ? ["--join", "false"] : []), ...(V2_OPTIMIZE_OVERRIDES[catalogKey] ?? [])] : [];
   const textureSize = String(V2_TEXTURE_SIZE[catalogKey] ?? 1024);
-  gltfTransform(["optimize", tmpGlbPath, outPath, "--compress", "meshopt", "--texture-size", textureSize, "--instance", "false", ...extra, ...v2Flags]);
+  // Keep authored seam loops, curved rims and cushion shaping intact.
+  const authoredFlags = AUTHORED_MODELS[catalogKey] ? ["--simplify", "false"] : [];
+  gltfTransform(["optimize", tmpGlbPath, outPath, "--compress", "meshopt", "--texture-size", textureSize, "--instance", "false", ...extra, ...v2Flags, ...authoredFlags]);
 }
 
 async function finalStats(glbPath) {
@@ -966,6 +1004,70 @@ async function finalStats(glbPath) {
   const triangles = await countTriangles(doc);
   const bytes = fs.statSync(glbPath).size;
   return { bbox_mm, triangles, bytes };
+}
+
+/** The script and shared helper are the complete deterministic model sources. */
+function authoredSourceHash(sourceFile) {
+  const hash = createHash("sha256");
+  for (const rel of [sourceFile, "assets/authored/shared.py"]) {
+    hash.update(rel).update("\0").update(fs.readFileSync(path.join(ROOT, rel))).update("\0");
+  }
+  return hash.digest("hex");
+}
+
+function authoredRawModel(catalogKey) {
+  const sourceFile = AUTHORED_MODELS[catalogKey];
+  const rawPath = path.join(RAW, "authored", `${catalogKey}.glb`);
+  const stampPath = rawPath + ".sha256";
+  const sourceHash = authoredSourceHash(sourceFile);
+  if (fs.existsSync(rawPath) && fs.existsSync(stampPath) && fs.readFileSync(stampPath, "utf8").trim() === sourceHash) {
+    log(`  skip   ${catalogKey} (authored cache, ${fmtBytes(fs.statSync(rawPath).size)})`);
+    return rawPath;
+  }
+  ensureDir(path.dirname(rawPath));
+  const pendingPath = path.join(RAW, "authored", `${catalogKey}.pending.glb`);
+  fs.rmSync(pendingPath, { force: true });
+  log(`  author ${catalogKey} <- ${sourceFile}`);
+  try {
+    execFileSync(BLENDER, ["-b", "--factory-startup", "--python-exit-code", "1", "--python", path.join(ROOT, sourceFile), "--", "--output", pendingPath], { cwd: ROOT, stdio: "inherit" });
+    if (!fs.existsSync(pendingPath) || fs.statSync(pendingPath).size < 20) throw new Error(`Blender did not export ${pendingPath}`);
+    fs.renameSync(pendingPath, rawPath);
+    fs.writeFileSync(stampPath, sourceHash + "\n");
+  } finally {
+    fs.rmSync(pendingPath, { force: true });
+  }
+  return rawPath;
+}
+
+async function buildAuthoredModel(catalogKey, target, staged) {
+  const rawPath = authoredRawModel(catalogKey);
+  const io = await makeIO();
+  const doc = await io.read(rawPath);
+  const scene = doc.getRoot().listScenes()[0];
+  if (!scene) throw new Error(`${catalogKey}: authored GLB has no scene`);
+  await wrapAndScale(doc, scene, target.w, target.d, target.h);
+  ensureDir(TMP);
+  const tmpPath = path.join(TMP, `${catalogKey}.raw.glb`);
+  await io.write(tmpPath, doc);
+  // Verify before replacing the currently shipped model.
+  const optimizedPath = path.join(TMP, `${catalogKey}.optimized.glb`);
+  await optimizeToPack(tmpPath, optimizedPath, catalogKey);
+  const stats = await finalStats(optimizedPath);
+  if (stats.bytes > MODEL_LIMIT_BYTES) throw new Error(`${catalogKey}: authored model is ${stats.bytes} bytes, over ${MODEL_LIMIT_BYTES}`);
+  if (stats.bbox_mm.width !== target.w || stats.bbox_mm.depth !== target.d || stats.bbox_mm.height !== target.h) throw new Error(`${catalogKey}: authored bbox does not match the catalog after optimization`);
+  const [minTriangles, maxTriangles] = authoredTriangleRange(catalogKey);
+  if (stats.triangles < minTriangles || stats.triangles > maxTriangles) throw new Error(`${catalogKey}: authored model has ${stats.triangles} triangles, expected ${minTriangles} to ${maxTriangles}`);
+  const outPath = path.join(PACK, "models", `${catalogKey}.glb`);
+  ensureDir(path.dirname(outPath));
+  staged.push({ source: optimizedPath, destination: outPath });
+  return {
+    file: `models/${catalogKey}.glb`,
+    source: "authored",
+    source_file: AUTHORED_MODELS[catalogKey],
+    license: AUTHORED_LICENSE,
+    back_axis: "-z",
+    ...stats,
+  };
 }
 
 async function buildSingleKenneyModel(catalogKey, kenneyDir, sourceFile, target) {
@@ -1216,9 +1318,12 @@ async function buildDiningSet(catalogKey, kenneyDir, target, chairsPerSide) {
 async function buildModels(only = null) {
   log("\n== Models ==");
   const result = {};
+  const staged = [];
   for (const target of CATALOG.filter((c) => !only || only.includes(c.key))) {
     const key = target.key;
-    if (key === "dining-4" || key === "dining-6") {
+    if (AUTHORED_MODELS[key]) {
+      result[key] = await buildAuthoredModel(key, target, staged);
+    } else if (key === "dining-4" || key === "dining-6") {
       const chairsPerSide = key === "dining-4" ? 2 : 3;
       result[key] = await buildDiningSet(key, await kenneyModels(), target, chairsPerSide);
     } else if (POLYHAVEN_SETS[key]) {
@@ -1240,6 +1345,8 @@ async function buildModels(only = null) {
     const r = result[key];
     log(`  ${key.padEnd(18)} <- ${r.source_file ?? r.source_asset_id}  bbox ${r.bbox_mm.width}x${r.bbox_mm.depth}x${r.bbox_mm.height}mm  ${r.triangles} tri  ${fmtBytes(r.bytes)}`);
   }
+  // Do not replace the first pilot model if a later authoring job fails.
+  for (const { source, destination } of staged) fs.copyFileSync(source, destination);
   return result;
 }
 
@@ -1259,12 +1366,16 @@ function writeManifest(hdri, materials, models) {
   return manifest;
 }
 
-function writeAssetsDoc(manifest) {
+export function writeAssetsDoc(manifest) {
   const lines = [];
+  const authoredKeys = Object.entries(manifest.models).filter(([, m]) => m.source === "authored").map(([key]) => key);
+  const kenneyKeys = Object.entries(manifest.models).filter(([, m]) => m.source === "kenney").map(([key]) => key);
   lines.push("# Asset Pack");
   lines.push("");
-  lines.push("CC0 asset pack for the 3D viewer: HDRI sky, PBR materials, catalog models.");
-  lines.push("Built by `scripts/assets-build.mjs` from three approved CC0 sources:");
+  lines.push("Asset pack for the 3D viewer: HDRI sky, PBR materials, catalog models.");
+  lines.push(authoredKeys.length
+    ? "Built by `scripts/assets-build.mjs` from original Blender models and three approved CC0 sources:"
+    : "Built by `scripts/assets-build.mjs` from three approved CC0 sources:");
   lines.push("[Poly Haven](https://polyhaven.com), [ambientCG](https://ambientcg.com), and the");
   lines.push("[Kenney Furniture Kit](https://kenney.nl/assets/furniture-kit).");
   lines.push("");
@@ -1277,17 +1388,25 @@ function writeAssetsDoc(manifest) {
   );
   lines.push("");
   lines.push(
-    "Check: `node scripts/assets-build.mjs --check` (no downloads, under a second; a full build runs it too). It fails when a file under `public/assets/pack/` is not in `manifest.json` or a listed file is missing, when an entry that ships a file is not CC0 1.0 or its source is not on polyhaven.com, ambientcg.com or kenney.nl, when a model key is not a catalog key in `crates/guhit-model/src/catalog.rs`, or when the pack is over 40 MB."
+    "Check: `node scripts/assets-build.mjs --check` (no downloads, under a second; a full build runs it too). It fails when a file under `public/assets/pack/` is not in `manifest.json` or a listed file is missing, when a downloaded entry is not CC0 1.0 or its source is not on polyhaven.com, ambientcg.com or kenney.nl, when an authored entry is not an explicitly mapped model with its checked-in script and AGPL-3.0-only license, when a model key is not a catalog key in `crates/guhit-model/src/catalog.rs`, or when the pack is over 40 MB."
   );
   lines.push("");
   const packBytes = listFiles(PACK).reduce((sum, f) => sum + fs.statSync(path.join(PACK, f)).size, 0);
   lines.push(`Pack size: ${packBytes} bytes (${fmtBytes(packBytes)}) of the 40 MB budget.`);
   lines.push("");
+  lines.push("Original models are authored by `assets/authored/<key>.py` with `assets/authored/shared.py`. Blender runs when the raw GLB or its source fingerprint is missing or the scripts changed. Set `GUHIT_BLENDER` to override the Blender executable. Rebuild the pilot with `node scripts/assets-build.mjs --only sofa-3,wc`.");
+  lines.push("");
+  lines.push("Rebuild the hard-surface batch with `node scripts/assets-build.mjs --only refrigerator,washing-machine,range,lavatory`. These four scripts enforce at most 35000 triangles; the pilot keeps its 15000 to 40000 range. All authored models must be under 1.2 MiB and match their catalog dimensions. The lavatory preserves its 500 x 420 x 200 mm catalog envelope using a shallow bowl, low mixer and compact P-trap.");
+  lines.push("");
+  lines.push("Render the final optimized batch with `node assets/authored/preview.mjs refrigerator washing-machine range lavatory`. This re-imports each shipping GLB and writes `assets/authored/preview/<key>-front.png`, `<key>-back.png` and `<key>-detail.png`. Source validation without Blender: `PYTHONDONTWRITEBYTECODE=1 python3 assets/authored/check_hard_surfaces.py`. Source estimates do not verify final bytes or rendered appearance.");
+  lines.push("");
   lines.push("## License");
   lines.push("");
   lines.push(
-    "Every asset in this pack is CC0 1.0 (public domain dedication): no attribution required, free for commercial use, modification and redistribution. Full text: https://creativecommons.org/publicdomain/zero/1.0/"
+    "Downloaded assets in this pack are CC0 1.0 (public domain dedication): no attribution required, free for commercial use, modification and redistribution. Full text: https://creativecommons.org/publicdomain/zero/1.0/"
   );
+  lines.push("");
+  lines.push("Original models marked `source: authored`, their Python sources, textures and previews use the repository license, **AGPL-3.0-only**. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE). They are not CC0 downloads.");
   lines.push("");
   lines.push("## HDRI");
   lines.push("");
@@ -1343,6 +1462,8 @@ function writeAssetsDoc(manifest) {
     "- Catalog v2 (Poly Haven scans): the same centroid, plus the tallest point on each half of the depth, the surface area in the front and back 15% of the depth, and flat-shaded side, top, front and back renders of each built GLB, compared with the Poly Haven thumbnail where those were unsure (the covered car, the picture frame, the mirror, the drawer cabinet, the cube shelves). Seat backs, the bench back, the stove's knobs and oven door, the sideboard's slatted doors, the drawer fronts, the car's hood and the frame and mirror faces all sit on +Z, so none of those turn. The one exception is `shelf-cube`: `wooden_display_shelves_01` is modeled with its open cubes on +X (its 1078 mm width runs along Z), so the build turns it -90 degrees about +Y. Turns are baked into the GLB: every v2 entry has `back_axis` -z. The wall items (`wall-art`, `mirror-wall`) keep their flat back board on -Z, the wall side."
   );
   lines.push("");
+  lines.push("- Authored models: modeled with Blender +Y as the back and +Z up; glTF export maps the back to -Z. The existing normalization centers the footprint and sets the underside to y=0 without rotating the model.");
+  lines.push("");
   const isV2 = (key) => !!(POLYHAVEN_V2[key] || POLYHAVEN_SETS[key]);
   lines.push("### Wave 1 models");
   lines.push("");
@@ -1354,7 +1475,7 @@ function writeAssetsDoc(manifest) {
       lines.push(`| \`${key}\` | none (procedural fallback in the viewer) | - | - | - |`);
       continue;
     }
-    lines.push(`| \`${key}\` | ${m.source === "kenney" ? "Kenney" : "Poly Haven"}: ${m.source_file ?? m.source_asset_id} | ${m.bbox_mm.width}x${m.bbox_mm.depth}x${m.bbox_mm.height} | ${m.triangles} | ${fmtBytes(m.bytes)} |`);
+    lines.push(`| \`${key}\` | ${m.source === "authored" ? "Authored (AGPL-3.0-only)" : m.source === "kenney" ? "Kenney" : "Poly Haven"}: ${m.source_file ?? m.source_asset_id} | ${m.bbox_mm.width}x${m.bbox_mm.depth}x${m.bbox_mm.height} | ${m.triangles} | ${fmtBytes(m.bytes)} |`);
   }
   lines.push("");
   lines.push("### Catalog v2 models");
@@ -1390,9 +1511,11 @@ function writeAssetsDoc(manifest) {
     lines.push(`- \`${key}\`: ${reason}`);
   }
   lines.push("");
-  lines.push(
-    "Kenney stays for the beds, the bath fixtures, the kitchen appliances and the other Wave 1 keys (`sofa-2`, `sofa-3`, `wardrobe`, `tv-console`, `desk`, `dining-4`, `dining-6`). Poly Haven has no usable beds (only bare or antique frames: `GothicBed_01`, `old_bed_frame`, `vintage_day_bed`) and no toilets, sinks, showers, fridges or washers, so those stay Kenney or procedural. Its classic sofas come in as keys of their own (`sofa-leather` from `sofa_02`, `sofa-wood` from `chinese_sofa`) next to the plain modern Kenney ones."
-  );
+  lines.push(authoredKeys.length
+    ? `Original authored models currently ship for ${authoredKeys.map((key) => `\`${key}\``).join(", ")}.`
+    : "The authored pilot scripts target `sofa-3` and `wc`; the current pack still uses Kenney for those keys until a validated rebuild succeeds.");
+  lines.push("");
+  lines.push(`Kenney currently ships for ${kenneyKeys.map((key) => `\`${key}\``).join(", ")}. Poly Haven has no usable beds (only bare or antique frames: \`GothicBed_01\`, \`old_bed_frame\`, \`vintage_day_bed\`) and no toilets, sinks, showers, fridges or washers. Its classic sofas come in as keys of their own (\`sofa-leather\` from \`sofa_02\`, \`sofa-wood\` from \`chinese_sofa\`).`);
   lines.push("");
   lines.push(
     "The v2 keys were chosen for homes in the Philippines: a narra-like wooden sala sofa (`sofa-wood`), the white monobloc chair (`chair-monobloc`), a rattan basket (`basket-rattan`) and the ceiling fan (`ceiling-fan`), with a low wooden table, a rocking chair, a bench, a planter box, a covered car, an iron gate, a lantern lamp post and a flowering tree for the porch and the site."
@@ -1425,7 +1548,8 @@ function writeAssetsDoc(manifest) {
   lines.push("");
   lines.push("| Catalog keys | Original | New | Role |");
   lines.push("|---|---|---|---|");
-  lines.push("| `sofa-2`, `sofa-3` | `#f15e57` salmon (`carpet`) | `#8f8a82` warm grey | upholstery |");
+  const recoloredSofas = ["sofa-2", "sofa-3"].filter((key) => manifest.models[key]?.source === "kenney");
+  if (recoloredSofas.length) lines.push(`| ${recoloredSofas.map((key) => `\`${key}\``).join(", ")} | \`#f15e57\` salmon (\`carpet\`) | \`#8f8a82\` warm grey | upholstery |`);
   lines.push("| `bed-single`, `bed-double`, `bed-queen` | `#f15e57` salmon (`carpet`) | `#eeeae2` off-white | mattress / bedding |");
   lines.push("");
   lines.push(
@@ -1508,12 +1632,12 @@ async function verify(manifest) {
       ok = false;
     }
     const limit = V2_SIZE_LIMIT[key] ?? MODEL_LIMIT_BYTES;
-    if ((POLYHAVEN_V2[key] || POLYHAVEN_SETS[key]) && m.bytes > limit) {
-      log(`  TOO BIG  ${key}: ${fmtBytes(m.bytes)} over the ${fmtBytes(limit)} limit for this v2 model`);
+    if ((AUTHORED_MODELS[key] || POLYHAVEN_V2[key] || POLYHAVEN_SETS[key]) && m.bytes > limit) {
+      log(`  TOO BIG  ${key}: ${fmtBytes(m.bytes)} over the ${fmtBytes(limit)} limit for this model`);
       ok = false;
     }
   }
-  log(`  gltf-transform inspect + bbox tolerance (10%) + v2 size limit: ${ok ? "pass" : "FAIL"}`);
+  log(`  gltf-transform inspect + bbox tolerance (10%) + model size limits: ${ok ? "pass" : "FAIL"}`);
 
   return ok;
 }
@@ -1544,6 +1668,29 @@ function approvedHost(url) {
   }
 }
 
+/** Validate provenance without giving downloaded entries an authored escape hatch. */
+export function entrySourceProblems({ label, modelKey, entry }, sourceExists = (rel) => fs.existsSync(path.join(ROOT, rel))) {
+  const problems = [];
+  if (entry.source === "authored") {
+    const sourceFile = Object.hasOwn(AUTHORED_MODELS, modelKey) ? AUTHORED_MODELS[modelKey] : null;
+    if (!sourceFile) problems.push(`${label}: not an approved authored model key`);
+    if (!sourceFile || entry.source_file !== sourceFile) problems.push(`${label}: authored source_file must match its checked-in model script`);
+    if (sourceFile && !sourceExists(sourceFile)) problems.push(`${label}: missing authored source script ${sourceFile}`);
+    if (entry.file !== `models/${modelKey}.glb`) problems.push(`${label}: authored file must be models/${modelKey}.glb`);
+    if (entry.license !== AUTHORED_LICENSE) problems.push(`${label}: license "${entry.license}", not ${AUTHORED_LICENSE}`);
+    if (entry.source_url || entry.sourceUrl || entry.composed_from) problems.push(`${label}: authored entries cannot claim downloaded sources`);
+    if (entry.back_axis !== "-z") problems.push(`${label}: authored back_axis must be -z`);
+    return problems;
+  }
+  if (entry.license !== LICENSE) problems.push(`${label}: license "${entry.license}", not ${LICENSE}`);
+  const url = entry.source_url ?? entry.sourceUrl;
+  if (!approvedHost(url)) problems.push(`${label}: source URL "${url}" is not on ${SOURCE_HOSTS.join(", ")}`);
+  for (const part of entry.composed_from ?? []) {
+    if (part.source_url && !approvedHost(part.source_url)) problems.push(`${label}: part source URL "${part.source_url}" is not on ${SOURCE_HOSTS.join(", ")}`);
+  }
+  return problems;
+}
+
 function check(manifest) {
   log("\n== Check (license, files, catalog keys, size) ==");
   const problems = [];
@@ -1552,7 +1699,7 @@ function check(manifest) {
   const entries = [];
   if (manifest.hdri) entries.push({ label: "hdri", files: [manifest.hdri.file, manifest.hdri.background_file].filter(Boolean), entry: manifest.hdri });
   for (const [id, m] of Object.entries(manifest.materials ?? {})) entries.push({ label: `material ${id}`, files: m.maps ?? [], entry: m });
-  for (const [key, m] of Object.entries(manifest.models ?? {})) entries.push({ label: `model ${key}`, files: m.file ? [m.file] : [], entry: m });
+  for (const [key, m] of Object.entries(manifest.models ?? {})) entries.push({ label: `model ${key}`, modelKey: key, files: m.file ? [m.file] : [], entry: m });
   const referenced = new Set(["manifest.json"]);
   for (const e of entries) for (const f of e.files) referenced.add(f);
   const onDisk = listFiles(PACK);
@@ -1563,11 +1710,18 @@ function check(manifest) {
   // 2. License and source host of every entry that ships a file.
   for (const e of entries) {
     if (e.files.length === 0) continue;
-    if (e.entry.license !== LICENSE) problems.push(`${e.label}: license "${e.entry.license}", not ${LICENSE}`);
-    const url = e.entry.source_url ?? e.entry.sourceUrl;
-    if (!approvedHost(url)) problems.push(`${e.label}: source URL "${url}" is not on ${SOURCE_HOSTS.join(", ")}`);
-    for (const part of e.entry.composed_from ?? []) {
-      if (part.source_url && !approvedHost(part.source_url)) problems.push(`${e.label}: part source URL "${part.source_url}" is not on ${SOURCE_HOSTS.join(", ")}`);
+    problems.push(...entrySourceProblems(e));
+    if (e.entry.source === "authored" && e.modelKey && Object.hasOwn(AUTHORED_MODELS, e.modelKey)) {
+      const target = CATALOG.find((c) => c.key === e.modelKey);
+      const m = e.entry;
+      if (m.bbox_mm?.width !== target.w || m.bbox_mm?.depth !== target.d || m.bbox_mm?.height !== target.h) problems.push(`${e.label}: authored bbox must match the catalog exactly`);
+      const [minTriangles, maxTriangles] = authoredTriangleRange(e.modelKey);
+      if (!(Number.isInteger(m.triangles) && m.triangles >= minTriangles && m.triangles <= maxTriangles)) problems.push(`${e.label}: authored triangles must be between ${minTriangles} and ${maxTriangles}`);
+      if (present.has(m.file)) {
+        const bytes = fs.statSync(path.join(PACK, m.file)).size;
+        if (m.bytes !== bytes) problems.push(`${e.label}: manifest bytes ${m.bytes} do not match file bytes ${bytes}`);
+        if (bytes > MODEL_LIMIT_BYTES) problems.push(`${e.label}: ${bytes} bytes exceeds authored model limit ${MODEL_LIMIT_BYTES}`);
+      }
     }
   }
 
@@ -1649,7 +1803,9 @@ async function main() {
   log("\nDone.");
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

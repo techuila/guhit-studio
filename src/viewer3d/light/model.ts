@@ -126,6 +126,8 @@ export interface LightFrame {
   sunLux: number;
   sunColor: [number, number, number];
   sky: SkyKind;
+  /** A flat color and a slab, or the sky and the lawn (viewerStore.ts, `Backdrop`). */
+  backdrop: "plain" | "sky";
   /** 1 in daylight, 0 at night, easing through twilight. */
   daylight: number;
   lampsLit: boolean;
@@ -153,6 +155,7 @@ export function lightFrame(light: LiveLight, site: Site, northAngleDeg: number, 
     sunLux: sunLux(alt) * (cloudy ? CLOUDY_SUN : 1),
     sunColor: sunColor(alt),
     sky: light.sky,
+    backdrop: light.backdrop ?? "sky",
     daylight: smoothstep(-8, 3, alt),
     lampsLit: lampsLit(light.lamps, alt),
     ghostLit: light.lamps !== "off" && alt < HORIZON_DEG,

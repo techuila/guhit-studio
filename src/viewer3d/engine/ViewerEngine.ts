@@ -802,7 +802,7 @@ export class ViewerEngine {
     this.interactionRatio = this.fullRatio();
     this.shadowDirty();
     const north = this.doc.project.settings?.north_angle_deg ?? 0;
-    this.env.fit(this.built.bounds, this.built.groundY, Number.isFinite(north) ? north : 0, this.built.contact);
+    this.env.fit(this.built.bounds, this.built.groundY, Number.isFinite(north) ? north : 0, this.built.contact, this.built.extent);
     this.lighting.attach(this.built, this.doc);
     const radius = this.radius();
     this.controls.maxDistance = Math.max(radius * 30, 60);
@@ -822,7 +822,9 @@ export class ViewerEngine {
       if (this.following && this.followPose) {
         if (!this.tween) this.applyPose(this.followPose);
       } else {
-        this.applyPose(cameraToPose(exteriorCorner(this.built.bounds, this.aspect())));
+        // The model look opens as a scale model is seen: from above, in parallel.
+        const first = this.env.plainBackdrop ? axonometric(this.frameBounds(), this.aspect()) : exteriorCorner(this.built.bounds, this.aspect());
+        this.applyPose(cameraToPose(first));
       }
     }
     // The roof group is new: put it straight into the state it should be in.
@@ -1393,6 +1395,18 @@ export class ViewerEngine {
     return this.built?.bounds ?? { minX: -4000, minY: -4000, maxX: 4000, maxY: 4000, minZ: -150, maxZ: 3000 };
   }
 
+  /**
+   * What the whole-model views frame: on the plain backdrop the slab under
+   * the model belongs to the picture (the lot and its street stand on it), so
+   * it is framed with the model.
+   */
+  private frameBounds(): ModelBounds {
+    const b = this.bounds();
+    const e = this.env.plainBackdrop ? (this.built?.extent ?? null) : null;
+    if (!e) return b;
+    return { ...b, minX: Math.min(b.minX, e.minX), minY: Math.min(b.minY, e.minY), maxX: Math.max(b.maxX, e.maxX), maxY: Math.max(b.maxY, e.maxY) };
+  }
+
   private radius(): number {
     const b = this.bounds();
     return Math.max(Math.hypot(b.maxX - b.minX, b.maxY - b.minY, b.maxZ - b.minZ) / 2000, 2);
@@ -1536,16 +1550,16 @@ export class ViewerEngine {
       case "eye_level":
         return eyeLevel(b, a);
       case "exterior_corner":
-        return exteriorCorner(b, a);
+        return exteriorCorner(this.frameBounds(), a);
       case "top":
-        return topView(b, a);
+        return topView(this.frameBounds(), a);
       case "axonometric":
-        return axonometric(b, a);
+        return axonometric(this.frameBounds(), a);
       case "fit": {
         const dir = this.camera.position.clone().sub(this.controls.target);
         if (dir.lengthSq() < 1e-9) dir.set(-1, 1, 1);
         const d = worldToVec3(dir.x, dir.y, dir.z);
-        return fitFromDirection(b, a, d, this.camera.fov);
+        return fitFromDirection(this.frameBounds(), a, d, this.camera.fov);
       }
       case "room_interior":
         return this.roomPose(selection);

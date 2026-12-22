@@ -27,6 +27,18 @@ import type { LampMode } from "../contract/bindings";
  * (`ProjectSettings::site`, Manila by default). A saved view carries its own
  * (`Camera::light`) and applying it copies it here. Never saved in the project
  * and never an undo step. docs/CONTRACT.md, "Sun and light". */
+/** What stands behind and under the model: a flat color and a slab (the model look), or the sky and the lawn. */
+export type Backdrop = "plain" | "sky";
+
+const BACKDROP_KEY = "guhit.backdrop";
+function loadBackdrop(): Backdrop {
+  try {
+    return globalThis.localStorage?.getItem(BACKDROP_KEY) === "sky" ? "sky" : "plain";
+  } catch {
+    return "plain";
+  }
+}
+
 export interface LiveLight {
   /** 1 to 12. */
   month: number;
@@ -35,6 +47,8 @@ export interface LiveLight {
   /** Minutes after local midnight, 0 to 1439. */
   minutes: number;
   sky: SkyKind;
+  /** Remembered on this computer, never saved in a view. Missing reads as the sky. */
+  backdrop?: Backdrop;
   /** Exposure offset in EV. null: auto exposure. */
   exposureEv: number | null;
   lamps: LampMode;
@@ -47,7 +61,7 @@ function todayAt(minutes: number): LiveLight {
   // The photo sky (a 4K tropical midday sky, assets/ASSETS.md) is the
   // default: it reads as a real place where the physical sky reads as haze.
   // It falls back to the physical sky until it loads and after sunset.
-  return { month: ph.getUTCMonth() + 1, day: ph.getUTCDate(), minutes, sky: "photo", exposureEv: null, lamps: "auto" };
+  return { month: ph.getUTCMonth() + 1, day: ph.getUTCDate(), minutes, sky: "photo", backdrop: loadBackdrop(), exposureEv: null, lamps: "auto" };
 }
 
 /** Walk settings, remembered on this computer (localStorage), not in projects. */
@@ -132,7 +146,16 @@ export const useViewer = create<ViewerState>((set) => ({
   setShell: (shell) => set({ shell }),
   cycleShell: () => set((s) => ({ shell: SHELL_ORDER[(SHELL_ORDER.indexOf(s.shell) + 1) % SHELL_ORDER.length] })),
   light: todayAt(600),
-  setLight: (patch) => set((s) => ({ light: { ...s.light, ...patch } })),
+  setLight: (patch) => {
+    if (patch.backdrop) {
+      try {
+        globalThis.localStorage?.setItem(BACKDROP_KEY, patch.backdrop);
+      } catch {
+        // Private mode: the choice lasts for this session.
+      }
+    }
+    set((s) => ({ light: { ...s.light, ...patch } }));
+  },
   refine: true,
   setRefine: (on) => set({ refine: on }),
   sunPath: false,

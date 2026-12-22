@@ -11,7 +11,10 @@ import { buildScene, exteriorSide } from "./buildScene";
 import { MaterialLibrary } from "./materials";
 import { Highlight } from "../engine/highlights";
 import { MeshFade } from "../engine/meshFade";
-import { convexPieces, pushRailing, pushSkirting, RAIL, skirtingRuns, SKIRTING_HEIGHT_MM, type RailingMeshes } from "./trim";
+import { convexPieces, pushRailing, pushRoundRail, pushSkirting, pushWallRail, RAIL, skirtingRuns, SKIRTING_HEIGHT_MM, type RailingMeshes } from "./trim";
+import { pushTube } from "../geom/tube";
+import { pushStairWallRails, STAIR_FINISH } from "./stairs";
+import type { StairGeometry, Wall } from "../../contract/bindings";
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => [
   { x: x0, y: y0 },
@@ -77,8 +80,9 @@ describe("railings", () => {
     const h = heights(out.steel);
     expect(h.min).toBeCloseTo(3000, 3);
     expect(h.max).toBeCloseTo(4000, 3);
-    // 3 posts, 2 rails and about 25 bars, 12 triangles each.
-    expect(out.steel.triangleCount).toBeGreaterThan(25 * 12);
+    // 3 posts, 2 rails and about 25 round bars, 16 triangles or more each.
+    expect(out.steel.triangleCount).toBeGreaterThan(25 * 16);
+    console.info(`3 m bars railing: ${out.steel.triangleCount} triangles`);
     expect(out.glass.triangleCount).toBe(0);
   });
 
@@ -108,6 +112,123 @@ describe("railings", () => {
     const out = meshes();
     pushRailing(out, { points: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 3000, z: 1500 }], height_mm: 900, style: "bars" }, 0, 1200);
     expect(heights(out.steel).max).toBeLessThanOrEqual(1200 + 1e-6);
+  });
+
+  it("has a round handrail, 45 mm across, smooth shaded", () => {
+    const md = new MeshData();
+    pushRoundRail(md, [{ x: 0, y: 0, h: 1000 }, { x: 3000, y: 0, h: 1000 }], RAIL.rail, Infinity, true);
+    const r = RAIL.rail / 2;
+    const angles = new Set<number>();
+    for (let i = 0; i < md.positions.length; i += 3) {
+      const y = -md.positions[i + 2] * 1000;
+      const h = md.positions[i + 1] * 1000 - (1000 - r);
+      // Every vertex on the circle round the axis, whose top is the rail's top.
+      expect(Math.hypot(y, h)).toBeCloseTo(r, 6);
+      angles.add(Math.round((Math.atan2(h, y) * 180) / Math.PI));
+    }
+    expect(angles.size).toBeGreaterThanOrEqual(8);
+    expect(angles.size).toBeLessThanOrEqual(12);
+    expect(heights(md).max).toBeCloseTo(1000, 6);
+    // Normals differ round a facet: the rail is shaded round, not as a prism.
+    const n = md.normals;
+    expect(Math.hypot(n[0] - n[3], n[1] - n[4], n[2] - n[5])).toBeGreaterThan(0.1);
+    expect(md.signedVolume()).toBeGreaterThan(0);
+  });
+
+  it("runs one mitered handrail round a closed run, with round posts on plates", () => {
+    const out = meshes();
+    const ring = [
+      { x: 0, y: 0, z: 0 },
+      { x: 2000, y: 0, z: 0 },
+      { x: 2000, y: 2000, z: 0 },
+      { x: 0, y: 2000, z: 0 },
+      { x: 0, y: 0, z: 0 },
+    ];
+    pushRailing(out, { points: ring, height_mm: 1000, style: "glass" }, 0);
+    // A closed tube is closed: its volume is the same wherever it sits.
+    const v0 = out.steel.signedVolume();
+    expect(v0).toBeGreaterThan(0);
+    for (let i = 0; i < out.steel.positions.length; i += 3) out.steel.positions[i] += 0.007;
+    expect(out.steel.signedVolume()).toBeCloseTo(v0, 9);
+    // Post base plates, wider than the posts (a 10-sided round), at the foot.
+    const b = out.steel.bounds()!;
+    expect(b.min[0] * 1000 - 7).toBeLessThan(-RAIL.post / 2 - 10);
+    expect(b.min[0] * 1000 - 7).toBeGreaterThanOrEqual(-RAIL.plate / 2 - 1e-6);
+  });
+
+  it("puts a wall handrail on brackets, returned into the wall at its ends", () => {
+    const md = new MeshData();
+    // A rail along +y, its axis 75 mm off a wall face at x 0 (the wall to -x).
+    const x = RAIL.wallGap;
+    const n = pushWallRail(md, { x, y: 0, h: 1076 }, { x, y: 3000, h: 2576 }, { x: -1, y: 0 });
+    expect(n).toBeGreaterThanOrEqual(3);
+    const b = md.bounds()!;
+    // It reaches the wall face (the returns and the roses), and no further than 2 mm in.
+    expect(b.min[0] * 1000).toBeLessThan(0.5);
+    expect(b.min[0] * 1000).toBeGreaterThan(-2.5);
+    // Nothing above the rail's top.
+    expect(heights(md).max).toBeLessThanOrEqual(2576 + 1e-6);
+    expect(md.signedVolume()).toBeGreaterThan(0);
+    // Cut by the cutaway, it stops there with no return at the cut end.
+    const cut = new MeshData();
+    pushWallRail(cut, { x, y: 0, h: 1076 }, { x, y: 3000, h: 2576 }, { x: -1, y: 0 }, 1800);
+    expect(heights(cut).max).toBeLessThanOrEqual(1800 + 1e-6);
+  });
+
+  it("gives a flight a wall handrail only on a side a wall runs along", () => {
+    const g: StairGeometry = {
+      stair_id: "s",
+      level_id: "L0",
+      arrives_at: "L1",
+      tread_mm: 250,
+      riser_mm: 187.5,
+      flights: [
+        {
+          outline: [
+            { x: 0, y: 0 },
+            { x: 1000, y: 0 },
+            { x: 1000, y: 3750 },
+            { x: 0, y: 3750 },
+          ],
+          nosings: Array.from({ length: 15 }, (_, i) => ({ a: { x: 0, y: i * 250 }, b: { x: 1000, y: i * 250 }, z: (i + 1) * 187.5 })),
+          up: { x: 0, y: 1 },
+        },
+      ],
+      landings: [],
+      opening: [],
+      walk_line: [],
+    };
+    // A 150 mm wall whose face is the flight's west side.
+    const wall = { id: "w", level_id: "L0", start: { x: -75, y: -500 }, end: { x: -75, y: 5000 }, thickness_mm: 150, height_mm: null, material_id: null } as Wall;
+    const md = new MeshData();
+    expect(pushStairWallRails(md, g, 0, null, [wall], [])).toBe(1);
+    const b = md.bounds()!;
+    expect(b.min[0] * 1000).toBeGreaterThan(-2.5);
+    expect(b.max[0] * 1000).toBeLessThan(RAIL.wallGap + RAIL.rail);
+    // 900 over the nosing line (a few mm under it where the end turns into the wall).
+    expect(heights(md).max).toBeLessThanOrEqual(15 * 187.5 + RAIL.wallHeight + 1e-6);
+    expect(heights(md).max).toBeGreaterThan(15 * 187.5 + RAIL.wallHeight - 10);
+    expect(heights(md).min).toBeGreaterThan(187.5 + RAIL.wallHeight - 150);
+    // No wall, or a guard rail on that side already: none.
+    expect(pushStairWallRails(new MeshData(), g, 0, null, [], [])).toBe(0);
+    const guard: RailingRun = { host_id: "s", level_id: "L0", kind: "stair_side", points: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 3750, z: 2812.5 }], height_mm: 900, style: "bars" };
+    expect(pushStairWallRails(new MeshData(), g, 0, null, [wall], [guard])).toBe(0);
+  });
+
+  it("sweeps tubes that face outward through every bend", () => {
+    const md = new MeshData();
+    // Down, in toward a wall, down, and kicked back out at the foot.
+    pushTube(md, [
+      { x: 0, y: 0, h: 3000 },
+      { x: 0, y: 0, h: 2900 },
+      { x: 300, y: 300, h: 2476 },
+      { x: 300, y: 300, h: 200 },
+      { x: 200, y: 200, h: 59 },
+    ], 38, { sides: 10 });
+    const len = 100 + Math.hypot(424, 424) + 2276 + Math.hypot(141, 141);
+    const ideal = Math.PI * 0.038 * 0.038 * (len / 1000);
+    expect(md.signedVolume()).toBeGreaterThan(ideal * 0.85);
+    expect(md.signedVolume()).toBeLessThan(ideal * 1.05);
   });
 });
 
@@ -187,11 +308,15 @@ describe("slabs in 3D", () => {
 
   it("draws a flight of n risers with n - 1 treads, the last one a riser short of the floor above", () => {
     const built = build(twoLevelDoc());
-    const [stair] = built.byElement.get(STAIR) ?? [];
+    const [stair, finish] = built.byElement.get(STAIR) ?? [];
     expect(stair).toBeDefined();
+    expect(finish).toBeDefined();
     stair.geometry.computeBoundingBox();
-    // 16 risers of 187.5 mm: the 15th tread at 2812.5, the floor above at 3000.
-    expect(stair.geometry.boundingBox!.max.y).toBeCloseTo(2.8125, 4);
+    finish.geometry.computeBoundingBox();
+    // 16 risers of 187.5 mm: the 15th tread at 2812.5, the floor above at
+    // 3000. The stone finish is the walking surface, the concrete under it.
+    expect(finish.geometry.boundingBox!.max.y).toBeCloseTo(2.8125, 4);
+    expect(stair.geometry.boundingBox!.max.y).toBeCloseTo(2.8125 - STAIR_FINISH.tread / 1000, 4);
   });
 
   it("knows which face of an outer wall is outdoors", () => {

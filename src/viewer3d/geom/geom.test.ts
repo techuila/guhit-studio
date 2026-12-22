@@ -9,7 +9,7 @@ import {
   signedArea,
   triangulate,
 } from "./polygon";
-import { MeshData, pushPrism } from "./meshData";
+import { MeshData, pushPrism, roomUv } from "./meshData";
 import { buildWallMesh, clampOpenings, type WallInput } from "./wallMesh";
 import {
   axonometric,
@@ -310,5 +310,37 @@ describe("camera presets", () => {
     const r = sunDirection(90); // true north now points to -x (west)
     expect(r.x).toBeCloseTo(-s.y);
     expect(r.y).toBeCloseTo(s.x);
+  });
+});
+
+describe("room floor layout", () => {
+  it("starts whole at a corner of the room, wherever the room sits in the plan", () => {
+    const room = [
+      { x: 7130, y: 2210 },
+      { x: 11130, y: 2210 },
+      { x: 11130, y: 5210 },
+      { x: 7130, y: 5210 },
+    ];
+    const uv = roomUv(room);
+    expect(uv({ ...room[0], h: 0 })).toEqual([0, 0]);
+    const [u, v] = uv({ ...room[2], h: 0 });
+    expect(u).toBeCloseTo(4);
+    expect(v).toBeCloseTo(3);
+  });
+
+  it("runs along the longest wall of a room that is turned in the plan", () => {
+    const c = Math.SQRT1_2;
+    // A 5 x 2 m room turned 45 degrees.
+    const room = [
+      { x: 0, y: 0 },
+      { x: 5000 * c, y: 5000 * c },
+      { x: 5000 * c - 2000 * c, y: 5000 * c + 2000 * c },
+      { x: -2000 * c, y: 2000 * c },
+    ];
+    const uv = roomUv(room);
+    const all = room.map((p) => uv({ ...p, h: 0 }));
+    expect(Math.max(...all.map((t) => t[0]))).toBeCloseTo(5);
+    expect(Math.max(...all.map((t) => t[1]))).toBeCloseTo(2);
+    expect(Math.min(...all.flat())).toBeCloseTo(0);
   });
 });

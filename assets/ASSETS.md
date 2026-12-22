@@ -1,7 +1,7 @@
 # Asset Pack
 
-CC0 asset pack for the 3D viewer: HDRI sky, PBR materials, catalog models.
-Built by `scripts/assets-build.mjs` from three approved CC0 sources:
+Asset pack for the 3D viewer: HDRI sky, PBR materials, catalog models.
+Built by `scripts/assets-build.mjs` from original Blender models and three approved CC0 sources:
 [Poly Haven](https://polyhaven.com), [ambientCG](https://ambientcg.com), and the
 [Kenney Furniture Kit](https://kenney.nl/assets/furniture-kit).
 
@@ -9,13 +9,21 @@ Rebuild: `node scripts/assets-build.mjs [--raw <dir>]` (idempotent, skips cached
 
 The Kenney Furniture Kit zip has to be placed by hand on a clean cache: kenney.nl now hands it out only through a signed link made for a browser session, and its old media URL redirects to the asset page. Download it (v1.0, CC0) from https://kenney.nl/assets/furniture-kit into `<raw>/kenney/kenney_furniture-kit.zip`.
 
-Check: `node scripts/assets-build.mjs --check` (no downloads, under a second; a full build runs it too). It fails when a file under `public/assets/pack/` is not in `manifest.json` or a listed file is missing, when an entry that ships a file is not CC0 1.0 or its source is not on polyhaven.com, ambientcg.com or kenney.nl, when a model key is not a catalog key in `crates/guhit-model/src/catalog.rs`, or when the pack is over 40 MB.
+Check: `node scripts/assets-build.mjs --check` (no downloads, under a second; a full build runs it too). It fails when a file under `public/assets/pack/` is not in `manifest.json` or a listed file is missing, when a downloaded entry is not CC0 1.0 or its source is not on polyhaven.com, ambientcg.com or kenney.nl, when an authored entry is not an explicitly mapped model with its checked-in script and AGPL-3.0-only license, when a model key is not a catalog key in `crates/guhit-model/src/catalog.rs`, or when the pack is over 40 MB.
 
-Pack size: 27085684 bytes (25.83 MB) of the 40 MB budget.
+Pack size: 28762027 bytes (27.43 MB) of the 40 MB budget.
+
+Original models are authored by `assets/authored/<key>.py` with `assets/authored/shared.py`. Blender runs when the raw GLB or its source fingerprint is missing or the scripts changed. Set `GUHIT_BLENDER` to override the Blender executable. Rebuild the pilot with `node scripts/assets-build.mjs --only sofa-3,wc`.
+
+Rebuild the hard-surface batch with `node scripts/assets-build.mjs --only refrigerator,washing-machine,range,lavatory`. These four scripts enforce at most 35000 triangles; the pilot keeps its 15000 to 40000 range. All authored models must be under 1.2 MiB and match their catalog dimensions. The lavatory preserves its 500 x 420 x 200 mm catalog envelope using a shallow bowl, low mixer and compact P-trap.
+
+Render the final optimized batch with `node assets/authored/preview.mjs refrigerator washing-machine range lavatory`. This re-imports each shipping GLB and writes `assets/authored/preview/<key>-front.png`, `<key>-back.png` and `<key>-detail.png`. Source validation without Blender: `PYTHONDONTWRITEBYTECODE=1 python3 assets/authored/check_hard_surfaces.py`. Source estimates do not verify final bytes or rendered appearance.
 
 ## License
 
-Every asset in this pack is CC0 1.0 (public domain dedication): no attribution required, free for commercial use, modification and redistribution. Full text: https://creativecommons.org/publicdomain/zero/1.0/
+Downloaded assets in this pack are CC0 1.0 (public domain dedication): no attribution required, free for commercial use, modification and redistribution. Full text: https://creativecommons.org/publicdomain/zero/1.0/
+
+Original models marked `source: authored`, their Python sources, textures and previews use the repository license, **AGPL-3.0-only**. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE). They are not CC0 downloads.
 
 ## HDRI
 
@@ -44,7 +52,7 @@ later agent can swap in these textures without re-deriving tiling scale.
 | `mat-tile-granite` | [Granite001A](https://ambientcg.com/a/Granite001A) | 600x600 | color, normal, roughness | 592.0 KB |
 | `mat-floor-laminate` | [WoodFloor051](https://ambientcg.com/a/WoodFloor051) | 1800x600 | color, normal, roughness | 299.8 KB |
 | `mat-wood-cladding` | [Wood092](https://ambientcg.com/a/Wood092) | 1800x600 | color, normal, roughness | 201.1 KB |
-| `mat-roof-longspan` | [CorrugatedSteel009](https://ambientcg.com/a/CorrugatedSteel009) | 15000x7500 | color, normal, roughness | 230.0 KB |
+| `mat-roof-longspan` | [CorrugatedSteel009](https://ambientcg.com/a/CorrugatedSteel009) | 7500x15000 | color, normal, roughness | 220.7 KB |
 | `mat-roof-gi` | [CorrugatedSteel005](https://ambientcg.com/a/CorrugatedSteel005) | 760x760 | color, normal, roughness | 396.0 KB |
 | `mat-roof-clay-tile` | [RoofingTiles006](https://ambientcg.com/a/RoofingTiles006) | 600x660 | color, normal, roughness | 386.2 KB |
 | `mat-ground-grass` | [Grass004](https://ambientcg.com/a/Grass004) | 1400x1400 | color, normal, roughness | 1.01 MB |
@@ -71,6 +79,8 @@ three.js -z). How that was checked:
 - Wave 1 (Kenney kit and the three Poly Haven heroes): already facing that way, no rotation. Checked on Kenney's isometric preview renders for `bedDouble` and `loungeSofa` (headboard and backrest on -Z) and with a geometric heuristic across the rest: the centroid of each mesh's upper 40% of vertices, which sits over the tall or detailed side of an asymmetric object, falls on -Z.
 - Catalog v2 (Poly Haven scans): the same centroid, plus the tallest point on each half of the depth, the surface area in the front and back 15% of the depth, and flat-shaded side, top, front and back renders of each built GLB, compared with the Poly Haven thumbnail where those were unsure (the covered car, the picture frame, the mirror, the drawer cabinet, the cube shelves). Seat backs, the bench back, the stove's knobs and oven door, the sideboard's slatted doors, the drawer fronts, the car's hood and the frame and mirror faces all sit on +Z, so none of those turn. The one exception is `shelf-cube`: `wooden_display_shelves_01` is modeled with its open cubes on +X (its 1078 mm width runs along Z), so the build turns it -90 degrees about +Y. Turns are baked into the GLB: every v2 entry has `back_axis` -z. The wall items (`wall-art`, `mirror-wall`) keep their flat back board on -Z, the wall side.
 
+- Authored models: modeled with Blender +Y as the back and +Z up; glTF export maps the back to -Z. The existing normalization centers the footprint and sets the underside to y=0 without rotating the model.
+
 ### Wave 1 models
 
 | Catalog key | Source | Bbox (mm, w x d x h) | Triangles | Bytes |
@@ -79,7 +89,7 @@ three.js -z). How that was checked:
 | `bed-double` | Kenney: bedDouble.glb | 1370x1900x500 | 264 | 8.2 KB |
 | `bed-queen` | Kenney: bedDouble.glb | 1520x2030x500 | 264 | 8.2 KB |
 | `wardrobe` | Kenney: bookcaseClosedWide.glb | 1200x600x2100 | 372 | 5.1 KB |
-| `sofa-3` | Kenney: loungeSofaLong.glb | 2100x900x800 | 186 | 4.8 KB |
+| `sofa-3` | Authored (AGPL-3.0-only): assets/authored/sofa-3.py | 2100x900x800 | 34828 | 817.6 KB |
 | `sofa-2` | Kenney: loungeSofa.glb | 1500x900x800 | 128 | 4.2 KB |
 | `armchair` | Poly Haven: modern_arm_chair_01 | 850x850x800 | 7029 | 705.2 KB |
 | `coffee-table` | Poly Haven: modern_coffee_table_01 | 1100x600x420 | 3832 | 285.4 KB |
@@ -87,15 +97,15 @@ three.js -z). How that was checked:
 | `dining-4` | Kenney: table.glb + 4x chair.glb (composed) | 1200x920x880 | 800 | 8.6 KB |
 | `dining-6` | Kenney: table.glb + 6x chair.glb (composed) | 1800x1020x880 | 1140 | 11.5 KB |
 | `desk` | Kenney: desk.glb | 1200x600x750 | 198 | 5.0 KB |
-| `wc` | Kenney: toilet.glb | 400x700x780 | 226 | 7.9 KB |
-| `lavatory` | Kenney: bathroomSink.glb | 500x420x200 | 316 | 6.9 KB |
+| `wc` | Authored (AGPL-3.0-only): assets/authored/wc.py | 400x700x780 | 33516 | 216.8 KB |
+| `lavatory` | Authored (AGPL-3.0-only): assets/authored/lavatory.py | 500x420x200 | 20344 | 134.0 KB |
 | `shower` | Kenney: shower.glb | 900x900x50 | 806 | 12.5 KB |
 | `bathtub` | Kenney: bathtub.glb | 1500x750x550 | 602 | 9.6 KB |
 | `kitchen-counter` | Kenney: kitchenCabinet.glb | 1800x600x900 | 114 | 5.3 KB |
 | `kitchen-sink` | Kenney: kitchenSink.glb | 1200x600x900 | 318 | 5.7 KB |
-| `range` | Kenney: kitchenStove.glb | 600x600x900 | 830 | 12.1 KB |
-| `refrigerator` | Kenney: kitchenFridge.glb | 700x700x1750 | 228 | 7.6 KB |
-| `washing-machine` | Kenney: washer.glb | 600x600x850 | 720 | 12.3 KB |
+| `range` | Authored (AGPL-3.0-only): assets/authored/range.py | 600x600x900 | 33444 | 224.4 KB |
+| `refrigerator` | Authored (AGPL-3.0-only): assets/authored/refrigerator.py | 700x700x1750 | 13264 | 108.8 KB |
+| `washing-machine` | Authored (AGPL-3.0-only): assets/authored/washing-machine.py | 600x600x850 | 28700 | 196.7 KB |
 | `plant-pot` | Poly Haven: potted_plant_01 | 500x500x1187 | 44055 | 1.34 MB |
 | `tree` | none (procedural fallback in the viewer) | - | - | - |
 | `car-sedan` | none (procedural fallback in the viewer) | - | - | - |
@@ -157,7 +167,9 @@ Not covered by any CC0 source (procedural fallback in `src/viewer3d/scene/assets
 - `tree`: Kenney Furniture Kit has no tree; Poly Haven's tree models (e.g. island_tree_01) carry a ~58 MB shared .bin far outside budget.
 - `car-sedan`: None of the three approved sources publish a CC0 vehicle model.
 
-Kenney stays for the beds, the bath fixtures, the kitchen appliances and the other Wave 1 keys (`sofa-2`, `sofa-3`, `wardrobe`, `tv-console`, `desk`, `dining-4`, `dining-6`). Poly Haven has no usable beds (only bare or antique frames: `GothicBed_01`, `old_bed_frame`, `vintage_day_bed`) and no toilets, sinks, showers, fridges or washers, so those stay Kenney or procedural. Its classic sofas come in as keys of their own (`sofa-leather` from `sofa_02`, `sofa-wood` from `chinese_sofa`) next to the plain modern Kenney ones.
+Original authored models currently ship for `sofa-3`, `wc`, `lavatory`, `range`, `refrigerator`, `washing-machine`.
+
+Kenney currently ships for `bed-single`, `bed-double`, `bed-queen`, `wardrobe`, `sofa-2`, `tv-console`, `dining-4`, `dining-6`, `desk`, `shower`, `bathtub`, `kitchen-counter`, `kitchen-sink`. Poly Haven has no usable beds (only bare or antique frames: `GothicBed_01`, `old_bed_frame`, `vintage_day_bed`) and no toilets, sinks, showers, fridges or washers. Its classic sofas come in as keys of their own (`sofa-leather` from `sofa_02`, `sofa-wood` from `chinese_sofa`).
 
 The v2 keys were chosen for homes in the Philippines: a narra-like wooden sala sofa (`sofa-wood`), the white monobloc chair (`chair-monobloc`), a rattan basket (`basket-rattan`) and the ceiling fan (`ceiling-fan`), with a low wooden table, a rocking chair, a bench, a planter box, a covered car, an iron gate, a lantern lamp post and a flowering tree for the porch and the site.
 
@@ -174,7 +186,7 @@ each Kenney model's materials are read, matched against the salmon value, and th
 
 | Catalog keys | Original | New | Role |
 |---|---|---|---|
-| `sofa-2`, `sofa-3` | `#f15e57` salmon (`carpet`) | `#8f8a82` warm grey | upholstery |
+| `sofa-2` | `#f15e57` salmon (`carpet`) | `#8f8a82` warm grey | upholstery |
 | `bed-single`, `bed-double`, `bed-queen` | `#f15e57` salmon (`carpet`) | `#eeeae2` off-white | mattress / bedding |
 
 Unchanged (already muted, kept as-is): wood tones (`wood` `#e59964`, `woodDark` `#ad744c`),

@@ -403,7 +403,9 @@ export class RenderJob {
         void meterTexture(r, texture, state.target, undefined, "traced")
           .then((log2) => {
             if (log2 === null || this.cancelled) return;
-            r.toneMappingExposure = TONE_EXPOSURE * Math.pow(2, renderExposureShift(log2, rs.frame.daylight));
+            const shift = renderExposureShift(log2, rs.frame.daylight);
+            // The plain backdrop is lighter than the key and fills the picture around the model: it never darkens it.
+            r.toneMappingExposure = TONE_EXPOSURE * Math.pow(2, rs.frame.backdrop === "plain" ? Math.max(shift, 0) : shift);
           })
           .catch(() => undefined)
           .finally(() => {
